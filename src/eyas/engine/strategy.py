@@ -214,7 +214,7 @@ class RunResult:
     def best_text(self) -> str | None:
         return None if self.best is None else self.texts.get(self.best.prompt_id)
 
-    def export(self, path: Any) -> None:
+    def export(self, path: Any, *, serves: list[dict[str, Any]] | None = None) -> None:
         payload = {
             "best": (
                 None
@@ -252,6 +252,9 @@ class RunResult:
             "cost_by_tier": self.cost_by_tier,
             "artifacts": self.artifacts,
             "final_eval": self.final_eval,
+            # provenance of the supervised serves this run rode (empty for
+            # mock/external-server runs — the field is always present)
+            "serves": list(serves) if serves is not None else [],
         }
         write_json_atomic(Path(path), json.dumps(payload, ensure_ascii=False, indent=2))
 

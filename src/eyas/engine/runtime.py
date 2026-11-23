@@ -94,14 +94,16 @@ def resolve_run_dir(cfg: dict[str, Any], output_dir: str | Path | None = None) -
     return run_dir
 
 
-def _build_managed_backend(cfg: dict[str, Any], supervisor: Any | None) -> Any:
-    """``vllm-managed``: a run-owned supervised ``vllm serve`` + an OpenAI
-    client pointed at it. Serve-side params become the ServeSpec (budget
-    checked BEFORE any process launches); everything else passes through to
-    OpenAIBackend, so an unknown param dies with its constructor TypeError."""
-    from eyas.backends.supervisor import ServeSpec, check_budget
+def _parse_managed_params(params: dict[str, Any]) -> tuple[Any, dict[str, Any], float]:
+    """Split ``vllm-managed`` params into (ServeSpec, client kwargs, serve
+    timeout). Serve-side keys become the spec; ``serve_timeout_sec`` is
+    supervisor-level; everything else passes through to OpenAIBackend (an
+    unknown key dies with its constructor TypeError). Required keys are
+    validated here so both single-run assembly and sweep preflight share one
+    parser."""
+    from eyas.backends.supervisor import ServeSpec
 
-    params = dict(cfg.get("params", {}))
+    params = dict(params)
     for required in ("model_path", "gpu_memory_utilization"):
         if required not in params:
             raise ValueError(
@@ -119,7 +121,16 @@ def _build_managed_backend(cfg: dict[str, Any], supervisor: Any | None) -> Any:
         device=params.pop("device", None),
         serve_args=tuple(params.pop("serve_args", ())),
     )
-    params.pop("serve_timeout_sec", None)  # supervisor-level; consumed at assembly
+    serve_timeout_sec = float(params.pop("serve_timeout_sec", 1200.0))
+    return spec, params, serve_timeout_sec
+
+
+def _build_managed_backend(cfg: dict[str, Any], supervisor: Any | None) -> Any:
+    """``vllm-managed``: a supervised ``vllm serve`` + an OpenAI client pointed
+    at it. The budget is checked BEFORE any process launches."""
+    from eyas.backends.supervisor import check_budget
+
+    spec, client_params, _ = _parse_managed_params(cfg.get("params", {}))
     check_budget([spec])
     if supervisor is None:
         raise RuntimeError(
@@ -129,7 +140,7 @@ def _build_managed_backend(cfg: dict[str, Any], supervisor: Any | None) -> Any:
     serve = supervisor.ensure(spec)
     from eyas.backends.openai_api import OpenAIBackend
 
-    return OpenAIBackend(base_url=serve.base_url, model=serve.served_model, **params)
+    return OpenAIBackend(base_url=serve.base_url, model=serve.served_model, **client_params)
 
 
 def _build_backend(cfg: dict[str, Any], *, supervisor: Any | None = None) -> Any:
@@ -237,11 +248,12 @@ def build_context_from_config(
     final_eval_split = (run_cfg.get("final_eval") or {}).get("split")
     task = _build_task(cfg["task"])
     protocol = base_registry.get("protocol", cfg.get("protocol", {}).get("name", "identity"))()
-    backend = (
-        pool.get(cfg["backend"])
-        if pool is not None
-        else _build_backend(cfg["backend"], supervisor=supervisor)
-    )
+    # managed clients are cheap HTTP shells — serve reuse is the supervisor's
+    # job (keyed by ServeSpec), so they bypass the core-backend pool entirely
+    if pool is not None and cfg["backend"].get("name") != "vllm-managed":
+        backend = pool.get(cfg["backend"])
+    else:
+        backend = _build_backend(cfg["backend"], supervisor=supervisor)
     if trace_recorder is not None:
         from eyas.runtime.trace import TracedBackend
 
@@ -449,6 +461,7 @@ class _RunParts:
     strategy: Any = None
     seeds: list[str] = field(default_factory=list)
     supervisor: Any = None
+    supervisor_owned: bool = False
 
 
 class _StatusTracker:
@@ -509,6 +522,10 @@ class _StatusTracker:
         now = time.monotonic()
         next_state["history"][-1]["elapsed_sec"] = round(now - self._t, 3)
         self._t = now
+        # additive serves summary on every refresh (schema stays v1): an
+        # observer can see which supervised serves the run is riding
+        sup = self._parts.supervisor
+        next_state["serves"] = sup.table() if sup is not None else []
         self._state = next_state
         status_mod.write_status(self._run_dir, next_state)
 
@@ -565,6 +582,8 @@ def _assemble_parts(
     parts: _RunParts,
     pool: BackendPool | None,
     resume_payload: dict[str, Any] | None = None,
+    *,
+    supervisor: Any = None,
 ) -> None:
     """Build the pieces the loop runs on — trace recorder, watchdog, artifacts,
     run context (backend/judge/eval/budget via build_context_from_config),
@@ -605,14 +624,21 @@ def _assemble_parts(
                     f"{run_dir / 'artifacts'} no longer matches the checkpoint"
                 )
     if cfg.get("backend", {}).get("name") == "vllm-managed":
-        from eyas.backends.supervisor import ServeSupervisor
+        if supervisor is None:
+            from eyas.backends.supervisor import ServeSupervisor
 
-        # run-owned: created here, stopped in _release_parts — a serve must
-        # never outlive the run that launched it
-        parts.supervisor = ServeSupervisor(
-            run_dir,
-            health_timeout_sec=cfg["backend"].get("params", {}).get("serve_timeout_sec", 1200.0),
-        )
+            # run-owned: created here, stopped in _release_parts — a serve must
+            # never outlive the run that launched it
+            supervisor = ServeSupervisor(
+                run_dir,
+                health_timeout_sec=cfg["backend"]
+                .get("params", {})
+                .get("serve_timeout_sec", 1200.0),
+            )
+            parts.supervisor_owned = True
+        # a sweep/plan-shared supervisor arrives from the caller: reuse it,
+        # and leave its teardown to the batch's finally
+        parts.supervisor = supervisor
     parts.ctx = build_context_from_config(
         cfg,
         trace_recorder=parts.recorder,
@@ -663,7 +689,10 @@ def _run_and_finalize(
     # loop is still a lost observation and must leave phase "failed" —
     # otherwise the run dies at "optimizing" with neither close. The live
     # counters are read before the finally chain releases the store/engine.
-    result.export(run_dir / "result.json")
+    result.export(
+        run_dir / "result.json",
+        serves=parts.supervisor.table() if parts.supervisor is not None else [],
+    )
     (run_dir / "run_config.json").write_text(
         json.dumps(_redacted_config(cfg), ensure_ascii=False, indent=2, default=str),
         encoding="utf-8",
@@ -680,9 +709,10 @@ def _release_parts(parts: _RunParts, pool: BackendPool | None) -> None:
     per-run release is precisely skipped (it would kill the shared engine)."""
     if parts.ctx is not None and pool is None:
         parts.ctx.evaluator.backend.close()
-    if parts.supervisor is not None and pool is None:
-        # run-owned serves die with the run; clearing the slot keeps a second
-        # release (the finally chain can run twice) from double-stopping
+    if parts.supervisor is not None and parts.supervisor_owned:
+        # run-owned serves die with the run; a sweep-shared supervisor is
+        # stopped by the batch's finally instead. Clearing the slot keeps a
+        # second release (the finally chain can run twice) from double-stopping
         parts.supervisor.stop_all()
         parts.supervisor = None
     if parts.recorder is not None:
@@ -695,6 +725,7 @@ def run_experiment(
     resume: str | Path | None = None,
     *,
     pool: BackendPool | None = None,
+    supervisor: Any = None,
 ) -> RunResult:
     """Run an experiment; when ``resume`` points at an existing run dir,
     resume from checkpoint.json.
@@ -711,7 +742,7 @@ def run_experiment(
     parts = _RunParts()
     tracker = _StatusTracker(cfg, run_dir, parts, resume_payload, resume)
     try:
-        _assemble_parts(cfg, run_dir, parts, pool, resume_payload)
+        _assemble_parts(cfg, run_dir, parts, pool, resume_payload, supervisor=supervisor)
         result = _run_and_finalize(cfg, run_dir, parts, resume_payload, tracker)
     except BaseException:
         tracker.mark_failed()
@@ -719,6 +750,26 @@ def run_experiment(
     finally:
         _release_parts(parts, pool)
     return result
+
+
+def _shared_supervisor(configs: list[dict[str, Any]], log_dir: Path) -> Any:
+    """One ServeSupervisor for a whole sharing sweep/plan, or None when no
+    config is managed. Preflight: the DISTINCT specs (identical specs reuse
+    one serve, so they must not be double-counted) must fit the per-device
+    budget together — co-resident serves are refused before any run starts."""
+    managed = [
+        cfg["backend"].get("params", {})
+        for cfg in configs
+        if cfg.get("backend", {}).get("name") == "vllm-managed"
+    ]
+    if not managed:
+        return None
+    from eyas.backends.supervisor import ServeSupervisor, check_budget
+
+    parsed = [_parse_managed_params(params) for params in managed]
+    distinct = {spec.key(): spec for spec, _, _ in parsed}
+    check_budget(list(distinct.values()))
+    return ServeSupervisor(log_dir, health_timeout_sec=max(t for _, _, t in parsed))
 
 
 def run_sweep(
@@ -729,8 +780,10 @@ def run_sweep(
 
     ``share_backends=True`` reuses CORE backends across configs whose backend
     block is identical (one engine weight-load per sweep instead of one per
-    config; see BackendPool). Default False keeps the fully isolated per-run
-    assembly — including per-run close.
+    config; see BackendPool), and gives managed backends ONE supervisor whose
+    serves are reused across runs by ServeSpec key (one ``vllm serve`` per
+    model tag). Default False keeps the fully isolated per-run assembly —
+    including per-run close and per-run serve teardown.
     """
     output_root = Path(output_root)
     entries: list[tuple[dict[str, Any], Path]] = []
@@ -738,14 +791,18 @@ def run_sweep(
         name = str(cfg.get("run", {}).get("name", f"run{index}"))
         entries.append((cfg, output_root / f"{index:02d}-{name}"))
     pool = BackendPool() if share_backends else None
+    supervisor = _shared_supervisor(configs, output_root) if share_backends else None
     run_dirs: list[Path] = []
     try:
         for cfg, run_dir in entries:
-            run_experiment(cfg, output_dir=run_dir, pool=pool)  # failure propagates up
+            # failure propagates up; the finally still tears every serve down
+            run_experiment(cfg, output_dir=run_dir, pool=pool, supervisor=supervisor)
             run_dirs.append(run_dir)
     finally:
         if pool is not None:
             pool.close_all()
+        if supervisor is not None:
+            supervisor.stop_all()
     return run_dirs
 
 
@@ -755,7 +812,9 @@ def run_plan(
     """Execute a sweep PLAN: explicit (config, run_dir) pairs, one process, one
     shared BackendPool — the engine weight-load amortizes across the whole plan
     (plans span datasets on purpose: the engine is dataset-independent, so a
-    batch of datasets on one model tag pays exactly ONE weight load).
+    batch of datasets on one model tag pays exactly ONE weight load). Managed
+    backends likewise share ONE supervisor: one ``vllm serve`` per model tag
+    across the whole plan, torn down in the plan's finally.
 
     Unlike run_sweep, a failed run is contained BY DEFAULT: runs are
     checkpoint-isolated (run dir = checkpoint), so one poisoned config must not
@@ -765,12 +824,15 @@ def run_plan(
     """
     log = get_logger(__name__)
     pool = BackendPool()
+    supervisor = _shared_supervisor(
+        [cfg for cfg, _ in entries], Path(entries[0][1]).parent if entries else Path(".")
+    )
     outcomes: dict[str, str | None] = {}
     try:
         for index, (cfg, run_dir) in enumerate(entries):
             name = str(cfg.get("run", {}).get("name", f"entry{index}"))
             try:
-                run_experiment(cfg, output_dir=run_dir, pool=pool)
+                run_experiment(cfg, output_dir=run_dir, pool=pool, supervisor=supervisor)
                 outcomes[str(run_dir)] = None
             except Exception as exc:  # noqa: BLE001 — contained, counted, re-surfaced by the caller
                 outcomes[str(run_dir)] = repr(exc)
@@ -779,6 +841,8 @@ def run_plan(
                     raise
     finally:
         pool.close_all()
+        if supervisor is not None:
+            supervisor.stop_all()
     return outcomes
 
 

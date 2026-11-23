@@ -149,7 +149,11 @@ def main(argv: list[str] | None = None) -> int:
     sweep_p.add_argument(
         "--share-backends",
         action="store_true",
-        help="(--config mode) reuse core backends across configs with an identical backend block",
+        help=(
+            "(--config mode) reuse backends across configs: identical core-backend"
+            " blocks share one engine, and vllm-managed serves are reused by model"
+            " tag (one vllm serve per distinct serve spec)"
+        ),
     )
     sweep_p.add_argument("--output-root", help="Output root (default outputs/sweep-<timestamp>)")
     sweep_p.add_argument(
