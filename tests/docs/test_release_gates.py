@@ -57,7 +57,7 @@ def test_real_pyproject_version_round_trips() -> None:
     itself — version-agnostic so the documented 0.1.0 bump cannot rot it."""
     mod = _load()
     version = mod.pyproject_version()
-    assert re.fullmatch(r"\d+\.\d+\.\d+(?:[a-z]+\d+)?", version), version
+    assert re.fullmatch(r"\d+\.\d+\.\d+(?:\.dev\d+|[a-z]+\d+)?", version), version
     assert mod.version_matches("v" + version, version) is True
 
 
