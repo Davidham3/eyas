@@ -1,5 +1,7 @@
-"""Contract tests for profile resolution and HF-template rendering (fast tier).
+"""Contract tests for the template oracle (tests/support/template_oracle.py).
 
+The oracle is the former eyas.backends.profiles renderer, kept as the
+reference for shipped-template bytes; the serve applies the same template.
 The tokenizer is lazy, so resolution and message-mapping contracts are all
 assertable without transformers installed or a model on disk.
 """
@@ -9,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from eyas.backends.base import ImagePart, TextPart, VideoPart, user_message
-from eyas.backends.profiles import HfTemplateProfile, resolve_profile
+from tests.support.template_oracle import HfTemplateProfile, resolve_profile
 
 
 class _FakeTokenizer:

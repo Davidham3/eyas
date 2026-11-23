@@ -2,22 +2,19 @@
   "backend": {
     "name": "vllm",
     "params": {
-      "engine_kwargs": {
-        "enable_prefix_caching": false,
-        "enforce_eager": true,
-        "limit_mm_per_prompt": {
-          "image": 2
-        },
-        "max_num_batched_tokens": 16384,
-        "max_num_seqs": 512
-      },
+      "gpu_memory_utilization": 0.9,
       "max_inflight": 512,
       "model_path": "/path/to/Qwen3.5-9B",
-      "prefetch_workers": 8,
-      "profile": {
-        "thinking_kwarg": "enable_thinking",
-        "type": "hf_template"
-      }
+      "serve_args": [
+        "--enforce-eager",
+        "--no-enable-prefix-caching",
+        "--max-num-batched-tokens",
+        "16384",
+        "--max-num-seqs",
+        "512",
+        "--limit-mm-per-prompt",
+        "{\"image\": 2}"
+      ]
     }
   },
   "budget": {

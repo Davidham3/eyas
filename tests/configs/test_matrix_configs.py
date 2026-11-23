@@ -33,6 +33,7 @@ from eyas.tasks.math_qa import MathQaTask
 from eyas.tasks.mcq import McqTask
 from eyas.tasks.video_mcq import VideoMcqTask
 from eyas.tasks.vqa import VqaTask
+from tests.support.spec_cells import serve_image_cap
 
 _ROOT = Path(__file__).resolve().parents[2]
 SPEC_DIR = _ROOT / "src" / "eyas" / "spec"
@@ -101,18 +102,17 @@ def test_matrix_binds_every_cell():
         strategy_config = strategy_cls.config_cls(**cfg["strategy"].get("params", {}))
         engine_registry.get("eval_model", cfg.get("eval_model", {}).get("name", "absolute"))
         engine_registry.get("budget", cfg["budget"]["name"])
-        # resource intersection mirror (same rule as test_configs): the vllm
+        # resource intersection mirror (same rule as test_configs): the serve
         # image cap must fit the strategy's declared consumption, including
         # the synthesized sroie ape/opro cells.
         if cfg["backend"]["name"] == "vllm":
-            engine_kwargs = cfg["backend"].get("params", {}).get("engine_kwargs") or {}
-            backend_max_images = (engine_kwargs.get("limit_mm_per_prompt") or {}).get("image", 1)
+            backend_max_images = serve_image_cap(cfg)
             profile = strategy_cls.capabilities_for(strategy_config).resource_profile
             if profile.max_images is not None:
                 assert profile.max_images <= backend_max_images, (
                     f"{cfg['run']['name']}: strategy declares {profile.max_images} images per "
-                    f"request but the vllm engine accepts {backend_max_images} "
-                    "(set backend.params.engine_kwargs.limit_mm_per_prompt)"
+                    f"request but the vllm serve accepts {backend_max_images} "
+                    "(set --limit-mm-per-prompt in backend.params.serve_args)"
                 )
 
 
@@ -125,12 +125,11 @@ def test_matrix_run_identity_and_trace():
         assert cfg["run"]["final_eval"]["split"] == "test", name
         mp = cfg["backend"]["params"]["model_path"]
         assert mp == PLACEHOLDER_PATHS[tag], f"{name}: placeholder path must match the model tag"
-        profile = cfg["backend"]["params"]["profile"]
+        serve_args = cfg["backend"]["params"]["serve_args"]
         if tag.startswith("ivl"):
-            assert profile == {"type": "hf_template", "trust_remote_code": True}, name
-            assert cfg["backend"]["params"]["engine_kwargs"]["trust_remote_code"] is True
+            assert "--trust-remote-code" in serve_args, name
         else:
-            assert profile.get("thinking_kwarg") == "enable_thinking", name
+            assert "--trust-remote-code" not in serve_args, name
         assert cfg["task"]["name"] == SHAPE_OF[ds], name
         data_dir = cfg["task"]["params"]["data_dir"]
         want_root = f"datasets/bench/{ds}/data"

@@ -110,8 +110,8 @@ def test_generate_is_idempotent_for_media(tmp_path):
 
 
 def test_encoded_clip_decodes_to_the_same_frame_count(tmp_path):
-    """The generator self-checks with PyAV; the runtime decodes with vLLM's
-    OpenCV backend. Pin the two to the same frame count so a clip is never
+    """The generator self-checks with PyAV; the serve decodes with vLLM's
+    media connector. Pin the two to the same frame count so a clip is never
     verified by one decoder and silently truncated by the other."""
     pytest.importorskip("av")
     pytest.importorskip("vllm")
@@ -119,9 +119,9 @@ def test_encoded_clip_decodes_to_the_same_frame_count(tmp_path):
     path = tmp_path / "clip.mp4"
     mod.encode_clip(path, (255, 0, 0))
 
-    from eyas.backends.prefetch import decode_video
+    from vllm.multimodal.utils import fetch_video
 
-    loaded = decode_video(str(path))
-    frames, meta = loaded.media
+    fetched = fetch_video(path.expanduser().resolve().as_uri())
+    frames, meta = fetched.media
     assert len(frames) == mod.CLIP_FRAMES
     assert meta["total_num_frames"] == mod.CLIP_FRAMES

@@ -1,7 +1,9 @@
 """Slow tier: template-owned golden byte anchors for the shipped Qwen3.5 template.
 
-Re-derives every golden case through ``HfTemplateProfile`` with the real
-tokenizer and diffs byte-for-byte against ``tests/golden/qwen35_template/goldens.json``
+Re-derives every golden case through the template oracle
+(``tests/support/template_oracle.py``, the former eyas.backends.profiles
+renderer) with the real tokenizer and diffs byte-for-byte against
+``tests/golden/qwen35_template/goldens.json``
 (the anchors were generated from the shipped chat template itself — regenerate
 them with ``scripts/gen_renderer_golden.py``; this test never regenerates on
 its own). The per-case digest equality is the gate. The stamp is provenance:
@@ -36,7 +38,7 @@ from pathlib import Path
 import pytest
 
 from eyas.backends.base import ImagePart, Message, TextPart
-from eyas.backends.profiles import HfTemplateProfile
+from tests.support.template_oracle import HfTemplateProfile
 
 GOLDEN_DIR = Path(__file__).resolve().parents[1] / "golden" / "qwen35_template"
 MODEL_PATH = os.environ.get("EYAS_QWEN35_MODEL_PATH", "")

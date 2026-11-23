@@ -214,9 +214,11 @@ def test_prompts_and_bandit_quota_layers_compose(spec) -> None:
     assert cell_config(spec, "pets", "raw")["budget"]["name"] == "flat"
 
 
-def test_ape_engine_cap_and_variant_backend_replacement(spec) -> None:
+def test_ape_serve_cap_and_variant_backend_replacement(spec) -> None:
     ape = cell_config(spec, "pets", "ape")
-    assert ape["backend"]["params"]["engine_kwargs"]["limit_mm_per_prompt"] == {"image": 2}
+    serve_args = ape["backend"]["params"]["serve_args"]
+    assert "--limit-mm-per-prompt" in serve_args
+    assert serve_args[serve_args.index("--limit-mm-per-prompt") + 1] == '{"image": 2}'
     mirror = cell_config(spec, "pets", "raw", variant="openai")
     assert mirror["backend"] == {
         "name": "openai",

@@ -150,9 +150,9 @@ def main(argv: list[str] | None = None) -> int:
         "--share-backends",
         action="store_true",
         help=(
-            "(--config mode) reuse backends across configs: identical core-backend"
-            " blocks share one engine, and vllm-managed serves are reused by model"
-            " tag (one vllm serve per distinct serve spec)"
+            "(--config mode) share one supervisor across configs: vllm-managed"
+            " serves are reused by serve spec (one vllm serve per distinct"
+            " model_path/budget/device/tp/serve_args)"
         ),
     )
     sweep_p.add_argument("--output-root", help="Output root (default outputs/sweep-<timestamp>)")
@@ -291,8 +291,8 @@ def _cmd_sweep(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int
             Path("outputs") / f"sweep-{datetime.now():%Y%m%d-%H%M%S}"
         )
         # matrix cells are facet products: within one leading-axis group the
-        # backend block is identical by construction, so sharing the engine is
-        # the whole point of sweeping a matrix in one process.
+        # serve spec is identical by construction, so sharing the supervised
+        # serve is the whole point of sweeping a matrix in one process.
         run_dirs = run_sweep(configs, output_root, share_backends=True)
         print(f"sweep done: {len(run_dirs)} runs, output root: {output_root}")
         print(report_runs(run_dirs, fmt="md"))

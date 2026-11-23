@@ -32,7 +32,6 @@ from eyas.logging import setup as setup_logging
 from eyas.runtime.config import load_plugins
 
 __all__ = [
-    "BackendPool",
     "build_context_from_config",
     "load_config",
     "resolve_run_dir",
@@ -143,59 +142,18 @@ def _build_managed_backend(cfg: dict[str, Any], supervisor: Any | None) -> Any:
     return OpenAIBackend(base_url=serve.base_url, model=serve.served_model, **client_params)
 
 
+#: backend names the runtime intercepts as a supervised serve + OpenAI client.
+#: "vllm" is sugar for "vllm-managed" (0.2.0 RULING: one transport — the
+#: in-process engine is deleted, not deprecated; M0.3 proved byte-identical
+#: greedy outputs across the two transports before the flip).
+_MANAGED_NAMES = frozenset({"vllm", "vllm-managed"})
+
+
 def _build_backend(cfg: dict[str, Any], *, supervisor: Any | None = None) -> Any:
-    if cfg["name"] == "vllm-managed":
+    if cfg["name"] in _MANAGED_NAMES:
         return _build_managed_backend(cfg, supervisor)
     backend = base_registry.get("backend", cfg["name"])(**cfg.get("params", {}))
     return backend
-
-
-class BackendPool:
-    """Sweep/plan-level core-backend reuse keyed by the canonical backend config.
-
-    A batch of configs that differ only in strategy/task re-pays the full
-    engine weight load (minutes on large models) on every config. The pool dedups CORE backends; the
-    per-run layers (Traced / Normalized / Planned and their recorders/planners)
-    are still built fresh per run on top of the shared core, so the observation
-    surface and planner semantics stay per-run.
-
-    Close ownership moves to the pool: a run must not close a shared core
-    (the per-run explicit close in run_experiment is precisely skipped when
-    pooling — the pinned engine-release semantics survive, the release just happens once at
-    pool end instead of once per run).
-
-    Single residency: a core engine holds the GPU, so the pool keeps at most
-    one resident core — building a DIFFERENT block closes the current one
-    first (otherwise the second engine loads beside the first and the memory
-    precheck refuses it). Repeated identical keys still share one instance.
-    """
-
-    def __init__(self) -> None:
-        self._pool: dict[str, Any] = {}
-
-    @staticmethod
-    def _key(backend_cfg: dict[str, Any]) -> str:
-        return json.dumps(backend_cfg, sort_keys=True, default=str)
-
-    def get(self, backend_cfg: dict[str, Any]) -> Any:
-        key = self._key(backend_cfg)
-        backend = self._pool.get(key)
-        if backend is None:
-            if self._pool:
-                # different block requested: release the resident core(s) BEFORE
-                # building, or the new engine loads while the old one is resident
-                self.close_all()
-            backend = _build_backend(backend_cfg)
-            self._pool[key] = backend
-        return backend
-
-    def close_all(self) -> None:
-        for backend in self._pool.values():
-            try:
-                backend.close()
-            except Exception as exc:  # noqa: BLE001 — one sick engine must not hide the rest
-                get_logger(__name__).warning("pooled backend close failed: %r", exc)
-        self._pool.clear()
 
 
 def _build_task(cfg: dict[str, Any]) -> Any:
@@ -240,7 +198,6 @@ def build_context_from_config(
     trace_recorder: Any | None = None,
     artifacts: Any | None = None,
     run_dir: Path | None = None,
-    pool: BackendPool | None = None,
     supervisor: Any | None = None,
 ) -> Any:
     run_cfg = cfg.get("run", {})
@@ -248,12 +205,7 @@ def build_context_from_config(
     final_eval_split = (run_cfg.get("final_eval") or {}).get("split")
     task = _build_task(cfg["task"])
     protocol = base_registry.get("protocol", cfg.get("protocol", {}).get("name", "identity"))()
-    # managed clients are cheap HTTP shells — serve reuse is the supervisor's
-    # job (keyed by ServeSpec), so they bypass the core-backend pool entirely
-    if pool is not None and cfg["backend"].get("name") != "vllm-managed":
-        backend = pool.get(cfg["backend"])
-    else:
-        backend = _build_backend(cfg["backend"], supervisor=supervisor)
+    backend = _build_backend(cfg["backend"], supervisor=supervisor)
     if trace_recorder is not None:
         from eyas.runtime.trace import TracedBackend
 
@@ -580,7 +532,6 @@ def _assemble_parts(
     cfg: dict[str, Any],
     run_dir: Path,
     parts: _RunParts,
-    pool: BackendPool | None,
     resume_payload: dict[str, Any] | None = None,
     *,
     supervisor: Any = None,
@@ -623,7 +574,7 @@ def _assemble_parts(
                     f"(checkpoint digest {digest}, found {reloaded.get(address)!r}) — "
                     f"{run_dir / 'artifacts'} no longer matches the checkpoint"
                 )
-    if cfg.get("backend", {}).get("name") == "vllm-managed":
+    if cfg.get("backend", {}).get("name") in _MANAGED_NAMES:
         if supervisor is None:
             from eyas.backends.supervisor import ServeSupervisor
 
@@ -644,7 +595,6 @@ def _assemble_parts(
         trace_recorder=parts.recorder,
         artifacts=artifacts,
         run_dir=run_dir,
-        pool=pool,
         supervisor=parts.supervisor,
     )
     # the startup config identity rides into every checkpoint snapshot (the
@@ -701,18 +651,17 @@ def _run_and_finalize(
     return result
 
 
-def _release_parts(parts: _RunParts, pool: BackendPool | None) -> None:
-    """Explicitly release the engine at the end of the run:
-    the next run in a sweep must not pay GC's bill — an unreleased engine
-    can otherwise hit CUDA OOM while loading weights. Under a BackendPool the
-    core is shared across runs: close ownership moves to the pool and the
-    per-run release is precisely skipped (it would kill the shared engine)."""
-    if parts.ctx is not None and pool is None:
+def _release_parts(parts: _RunParts) -> None:
+    """Release the run's backend client at the end of the run. The core is no
+    longer a resident in-process engine (0.2.0: one HTTP transport), so the
+    per-run close is always correct — there is no shared core to spare. Serve
+    teardown is ownership-gated: a run-owned supervisor dies with the run, a
+    sweep/plan-shared one is stopped by the batch's finally."""
+    if parts.ctx is not None:
         parts.ctx.evaluator.backend.close()
     if parts.supervisor is not None and parts.supervisor_owned:
-        # run-owned serves die with the run; a sweep-shared supervisor is
-        # stopped by the batch's finally instead. Clearing the slot keeps a
-        # second release (the finally chain can run twice) from double-stopping
+        # clearing the slot keeps a second release (the finally chain can run
+        # twice) from double-stopping
         parts.supervisor.stop_all()
         parts.supervisor = None
     if parts.recorder is not None:
@@ -724,7 +673,6 @@ def run_experiment(
     output_dir: str | Path | None = None,
     resume: str | Path | None = None,
     *,
-    pool: BackendPool | None = None,
     supervisor: Any = None,
 ) -> RunResult:
     """Run an experiment; when ``resume`` points at an existing run dir,
@@ -742,13 +690,13 @@ def run_experiment(
     parts = _RunParts()
     tracker = _StatusTracker(cfg, run_dir, parts, resume_payload, resume)
     try:
-        _assemble_parts(cfg, run_dir, parts, pool, resume_payload, supervisor=supervisor)
+        _assemble_parts(cfg, run_dir, parts, resume_payload, supervisor=supervisor)
         result = _run_and_finalize(cfg, run_dir, parts, resume_payload, tracker)
     except BaseException:
         tracker.mark_failed()
         raise
     finally:
-        _release_parts(parts, pool)
+        _release_parts(parts)
     return result
 
 
@@ -760,7 +708,7 @@ def _shared_supervisor(configs: list[dict[str, Any]], log_dir: Path) -> Any:
     managed = [
         cfg["backend"].get("params", {})
         for cfg in configs
-        if cfg.get("backend", {}).get("name") == "vllm-managed"
+        if cfg.get("backend", {}).get("name") in _MANAGED_NAMES
     ]
     if not managed:
         return None
@@ -778,29 +726,25 @@ def run_sweep(
     """Run multiple configs sequentially into ``output_root/<idx>-<name>/``;
     any failure aborts the whole sweep.
 
-    ``share_backends=True`` reuses CORE backends across configs whose backend
-    block is identical (one engine weight-load per sweep instead of one per
-    config; see BackendPool), and gives managed backends ONE supervisor whose
-    serves are reused across runs by ServeSpec key (one ``vllm serve`` per
-    model tag). Default False keeps the fully isolated per-run assembly —
-    including per-run close and per-run serve teardown.
+    ``share_backends=True`` gives managed backends ONE supervisor whose serves
+    are reused across runs by ServeSpec key (one ``vllm serve`` per model tag,
+    one weight load per distinct serve spec instead of one per config). Default
+    False keeps the fully isolated per-run assembly — including per-run client
+    close and per-run serve teardown.
     """
     output_root = Path(output_root)
     entries: list[tuple[dict[str, Any], Path]] = []
     for index, cfg in enumerate(configs):
         name = str(cfg.get("run", {}).get("name", f"run{index}"))
         entries.append((cfg, output_root / f"{index:02d}-{name}"))
-    pool = BackendPool() if share_backends else None
     supervisor = _shared_supervisor(configs, output_root) if share_backends else None
     run_dirs: list[Path] = []
     try:
         for cfg, run_dir in entries:
             # failure propagates up; the finally still tears every serve down
-            run_experiment(cfg, output_dir=run_dir, pool=pool, supervisor=supervisor)
+            run_experiment(cfg, output_dir=run_dir, supervisor=supervisor)
             run_dirs.append(run_dir)
     finally:
-        if pool is not None:
-            pool.close_all()
         if supervisor is not None:
             supervisor.stop_all()
     return run_dirs
@@ -810,11 +754,11 @@ def run_plan(
     entries: list[tuple[dict[str, Any], Path]], *, continue_on_error: bool = True
 ) -> dict[str, str | None]:
     """Execute a sweep PLAN: explicit (config, run_dir) pairs, one process, one
-    shared BackendPool — the engine weight-load amortizes across the whole plan
-    (plans span datasets on purpose: the engine is dataset-independent, so a
-    batch of datasets on one model tag pays exactly ONE weight load). Managed
-    backends likewise share ONE supervisor: one ``vllm serve`` per model tag
-    across the whole plan, torn down in the plan's finally.
+    shared supervisor — the serve weight-load amortizes across the whole plan
+    (plans span datasets on purpose: the serve is dataset-independent, so a
+    batch of datasets on one model tag pays exactly ONE weight load). One
+    ``vllm serve`` per distinct serve spec across the whole plan, torn down in
+    the plan's finally.
 
     Unlike run_sweep, a failed run is contained BY DEFAULT: runs are
     checkpoint-isolated (run dir = checkpoint), so one poisoned config must not
@@ -823,7 +767,6 @@ def run_plan(
     non-zero exit. ``continue_on_error=False`` restores fail-fast.
     """
     log = get_logger(__name__)
-    pool = BackendPool()
     supervisor = _shared_supervisor(
         [cfg for cfg, _ in entries], Path(entries[0][1]).parent if entries else Path(".")
     )
@@ -832,7 +775,7 @@ def run_plan(
         for index, (cfg, run_dir) in enumerate(entries):
             name = str(cfg.get("run", {}).get("name", f"entry{index}"))
             try:
-                run_experiment(cfg, output_dir=run_dir, pool=pool, supervisor=supervisor)
+                run_experiment(cfg, output_dir=run_dir, supervisor=supervisor)
                 outcomes[str(run_dir)] = None
             except Exception as exc:  # noqa: BLE001 — contained, counted, re-surfaced by the caller
                 outcomes[str(run_dir)] = repr(exc)
@@ -840,7 +783,6 @@ def run_plan(
                 if not continue_on_error:
                     raise
     finally:
-        pool.close_all()
         if supervisor is not None:
             supervisor.stop_all()
     return outcomes

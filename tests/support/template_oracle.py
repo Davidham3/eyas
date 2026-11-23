@@ -1,4 +1,12 @@
-"""Chat-template adaptation (canonical messages → each model's raw prompt).
+"""TEST ORACLE: the shipped-template renderer, moved out of the engine package.
+
+0.2.0 RULING: the engine renders nothing — ``vllm serve`` applies the model's
+shipped chat template server-side. This module is the former
+``eyas.backends.profiles`` kept verbatim as the reference renderer for the
+slow-tier golden tests (tests/configs/test_renderer_goldens.py): it pins the
+shipped Qwen3.5 template bytes, and the serve applies the SAME template, so
+drift detection stays valid. The engine package itself carries zero rendering
+code and zero transformers/vllm/torch imports.
 
 Rendering is template-first: every family renders with the chat template
 shipped alongside its weights (``tokenizer.apply_chat_template``), so a
@@ -79,7 +87,7 @@ class HfTemplateProfile(ModelProfile):
 
     def _get_tokenizer(self) -> Any:
         if self._tokenizer is None:
-            from transformers import AutoTokenizer  # engine extras carry it
+            from transformers import AutoTokenizer  # serve-runtime extra carries it
 
             self._tokenizer = AutoTokenizer.from_pretrained(
                 self.model_path, trust_remote_code=self.trust_remote_code
@@ -100,8 +108,8 @@ class HfTemplateProfile(ModelProfile):
             hf_messages.append({"role": message.role, "content": content})
         kwargs = dict(self.chat_template_kwargs)
         if self.thinking_kwarg is not None:
-            # in-process engines have no server default to consult: a declared
-            # kwarg is always forwarded, and None keeps the prefill rendered off
+            # the oracle models the serve's chat_template_kwargs path: a
+            # declared kwarg is always forwarded, None renders thinking off
             kwargs[self.thinking_kwarg] = bool(thinking)
         return self._get_tokenizer().apply_chat_template(
             hf_messages, tokenize=False, add_generation_prompt=True, **kwargs
@@ -111,7 +119,7 @@ class HfTemplateProfile(ModelProfile):
 def resolve_profile(
     spec: ModelProfile | str | dict[str, Any] | None, model_path: str
 ) -> ModelProfile:
-    """Build a profile from the config knob backend.params.profile.
+    """Build a profile from a spec knob (kept for the oracle's own tests).
 
     None -> HfTemplateProfile rendering with the model's shipped chat
     template; an instance passes through (tests inject fakes); a string names

@@ -33,7 +33,7 @@ from eyas import registry as base_registry
 from eyas.engine import registry as engine_registry
 from eyas.engine.capability import ABSOLUTE_EVAL, COMPARE_EVAL
 from eyas.engine.runtime import load_config
-from tests.support.spec_cells import cell, cell_text, shipped_cells
+from tests.support.spec_cells import cell, cell_text, serve_image_cap, shipped_cells
 from tests.support.spec_cells import cell_id as make_cell_id
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -127,19 +127,18 @@ def test_run_config_resolves_and_binds(cell_id: str, cfg: dict, tmp_path: Path) 
         f"{sorted(optimize_keys - produced)} (eval_model {eval_model_name} only produces {sorted(produced)})"
     )
 
-    # resource intersection mirror: a vllm backend declares its
-    # limit_mm_per_prompt image cap (unset = vllm's own default 1); the
-    # strategy's declared image consumption must fit it — the same check
-    # build_run_context enforces at startup (no backend constructed here).
+    # resource intersection mirror: a managed vllm serve declares its
+    # per-prompt image cap via --limit-mm-per-prompt in serve_args (no flag =
+    # vllm's own default 1); the strategy's declared image consumption must
+    # fit it — the cap the serve enforces per request.
     if cfg["backend"]["name"] == "vllm":
-        engine_kwargs = cfg["backend"].get("params", {}).get("engine_kwargs") or {}
-        backend_max_images = (engine_kwargs.get("limit_mm_per_prompt") or {}).get("image", 1)
+        backend_max_images = serve_image_cap(cfg)
         profile = strategy_cls.capabilities_for(strategy_config).resource_profile
         if profile.max_images is not None:
             assert profile.max_images <= backend_max_images, (
                 f"{cell_id}: strategy {cfg['strategy']['name']} declares "
-                f"{profile.max_images} images per request but the vllm engine accepts "
-                f"{backend_max_images} (set backend.params.engine_kwargs.limit_mm_per_prompt)"
+                f"{profile.max_images} images per request but the vllm serve accepts "
+                f"{backend_max_images} (set --limit-mm-per-prompt in backend.params.serve_args)"
             )
 
 

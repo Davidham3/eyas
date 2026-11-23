@@ -6,9 +6,10 @@ plugins register via the entry_points group ``eyas.plugins`` and need no changes
 
 from __future__ import annotations
 
-# Backends (vllm engine imports are deferred inside launch_vllm_engine, so the core
-# package can register even without the extra installed)
-from eyas.backends import mock, openai_api, vllm
+# Backends. The engine process imports no vllm/torch/transformers: "vllm" and
+# "vllm-managed" are runtime sugar for a supervised `vllm serve` + OpenAI client
+# (assembled in engine/runtime.py), not a registered in-process backend.
+from eyas.backends import mock, openai_api
 
 # Judges
 from eyas.judges import exact_match, mcq_judge

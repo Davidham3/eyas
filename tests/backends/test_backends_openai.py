@@ -1075,7 +1075,7 @@ def test_agenerate_batch_rerun_rereads_consumed_media(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 def test_close_shuts_down_prefetch_pool(tmp_path: Path):
     """After close() the loader is gone and its resident executor is shut down
-    (worker processes released) — mirrors VllmBackend.close's loader shutdown."""
+    (worker processes released) — the whole client-side teardown."""
     pytest.importorskip("PIL")
     from PIL import Image
 

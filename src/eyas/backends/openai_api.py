@@ -1,10 +1,9 @@
 """OpenAI-compatible HTTP client backend.
 
-In contrast to VllmBackend (in-process Engine, client-side
-rendering), this backend leaves chat template rendering to the server (the
-vllm server picks the qwen2-vl template automatically) and passes messages
-through directly — fitting any OpenAI-compatible endpoint:
-a local server process, a remote machine, a third-party API. The module is
+The single 0.2.0 transport: chat template rendering is left to the server
+(vllm serve applies the model's shipped template automatically) and messages
+pass through directly — fitting any OpenAI-compatible endpoint:
+a supervised local serve, a remote machine, a third-party API. The module is
 importable without the ``eyas[api]`` (httpx) extra; the httpx import is deferred
 to the first request.
 
@@ -204,8 +203,7 @@ class OpenAIBackend(InferenceBackend):
             if req.raw_prompt is not None:
                 raise ValueError(
                     "the OpenAI chat API has no raw prompt channel; the raw_prompt escape"
-                    " hatch is unsupported — use VllmBackend for"
-                    " pre-expanded rendering"
+                    " hatch is unsupported — the server owns rendering, send messages"
                 )
             payload: dict[str, Any] = {
                 "model": self.model,
@@ -410,7 +408,7 @@ class OpenAIBackend(InferenceBackend):
         swapped back to the lightweight path-bearing request and the local raw
         reference released, so only in-flight requests hold encoded media (the
         refcount frees shared raw bytes once their last consumer is done —
-        mirroring vllm's ``MediaFutures.consume``). A batch-level re-run therefore
+        mirroring the prefetch loader's ``MediaFutures.consume``). A batch-level re-run therefore
         re-reads consumed media from the original path (files still exist;
         prefetch is an optimization), keeping the memory bound and re-run
         correctness together.
@@ -579,7 +577,7 @@ class OpenAIBackend(InferenceBackend):
     def close(self) -> None:
         """Release the prefetch process pool at run end (Y18).
 
-        Mirrors VllmBackend's loader shutdown; there is no engine/resident loop
+        There is no engine/resident loop
         to release here — the httpx client is per-batch (``async with``), so
         shutting the loader is the whole teardown. Idempotent.
         """

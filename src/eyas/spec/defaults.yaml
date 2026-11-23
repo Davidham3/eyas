@@ -24,14 +24,18 @@ budget:
   params: {} # FlatBudget is parameterless: every candidate, full split (explicit pin)
 
 backend:
+  # "vllm" is sugar for "vllm-managed": a supervised `vllm serve` + OpenAI
+  # client (0.2.0 RULING — single transport). gpu_memory_utilization is
+  # required and explicit; per-device declared sums must stay <= 0.95.
   name: vllm
   params:
     model_path: /path/to/Qwen3.5-9B
-    profile: { type: hf_template, thinking_kwarg: enable_thinking }
+    gpu_memory_utilization: 0.9
     max_inflight: 512
-    prefetch_workers: 8
-    engine_kwargs:
-      enforce_eager: true
-      enable_prefix_caching: false
-      max_num_batched_tokens: 16384
-      max_num_seqs: 512
+    serve_args:
+      - --enforce-eager
+      - --no-enable-prefix-caching
+      - --max-num-batched-tokens
+      - "16384"
+      - --max-num-seqs
+      - "512"

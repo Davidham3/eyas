@@ -6,15 +6,3 @@ would be imported by every test session regardless of topic.
 """
 
 from __future__ import annotations
-
-import pytest
-
-
-# Engine backend class for the sampling-contract pins: the module imports without
-# the extra (all engine imports are deferred), so exposing the class here is safe
-# for every test session.
-@pytest.fixture
-def vllm_cls() -> type:
-    from eyas.backends.vllm import VllmBackend
-
-    return VllmBackend

@@ -43,10 +43,11 @@ variants:
     why: |-
       OpenAI-compatible mirror of selected quickstart cells — the E1
       backend-parity arms and the docs story profile. The backend section
-      is REPLACED wholesale: an HTTP endpoint renders server-side, so the
-      vllm params (model_path/profile/prefetch/engine_kwargs) have no
-      counterpart, and sampling pins thinking off. max_inflight 16 is the
-      HTTP window (vs 512 in-process). base_url/model/api_key_env are
+      is REPLACED wholesale: this arm targets an external HTTP endpoint, so
+      the managed-serve params (model_path/gpu_memory_utilization/serve_args)
+      have no counterpart, and sampling pins thinking off. max_inflight 16
+      is the external-endpoint window (vs 512 for the local managed serve).
+      base_url/model/api_key_env are
       placeholders: point them at your endpoint via --set (api key via the
       env var named in api_key_env). The availability list records exactly
       which arms were measured; do not extend it casually.

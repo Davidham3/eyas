@@ -36,11 +36,12 @@ Repository = "https://github.com/Davidham3/eyas"
 Documentation = "https://Davidham3.github.io/eyas/"
 
 [project.optional-dependencies]
-# One extra per inference-backend shape; the engine extra (vllm) is heavy, api is
+# One extra per runtime shape: vllm is the serve runtime (the supervised
+# `vllm serve` process — the engine process itself never imports it), api is
 # light and composable
 vllm = [
-    # vLLM is the primary in-process route. The qwen3_5 architecture needs
-    # vllm>=0.29 (0.8.x is the
+    # The serve runtime for backend.name vllm / vllm-managed. The qwen3_5
+    # architecture needs vllm>=0.29 (0.8.x is the
     # Qwen2.5-VL era, without this model implementation); the 0.29.x line carries it.
     # transformers/torch are not pinned — vllm 0.29 carries the exact
     # constraints transformers>=5.10.4 and torch==2.13.0 (qwen3_5 loading/processing

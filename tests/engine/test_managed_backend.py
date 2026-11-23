@@ -128,6 +128,47 @@ def test_budget_over_cap_is_refused_at_assembly(tmp_path):
     assert sup.specs == []
 
 
+def test_vllm_sugar_assembles_the_managed_path(tmp_path):
+    """RULING: backend.name 'vllm' is sugar for 'vllm-managed' — the identical
+    supervised-serve assembly, not the deleted in-process engine."""
+    sup = FakeSupervisor()
+    cfg = _cfg(_params())
+    cfg["backend"]["name"] = "vllm"
+    ctx = build_context_from_config(cfg, supervisor=sup, run_dir=tmp_path)
+    assert len(sup.specs) == 1
+    assert isinstance(ctx.evaluator.backend.inner, OpenAIBackend)
+
+
+def test_vllm_sugar_with_legacy_engine_kwargs_dies_loudly(tmp_path):
+    """No silent migration: an old in-process config (engine_kwargs) must fail
+    at assembly, not half-apply."""
+    sup = FakeSupervisor()
+    cfg = _cfg(_params(engine_kwargs={"enforce_eager": True}))
+    cfg["backend"]["name"] = "vllm"
+    with pytest.raises(TypeError):
+        build_context_from_config(cfg, supervisor=sup, run_dir=tmp_path)
+
+
+def test_vllm_sugar_gets_a_run_owned_supervisor(tmp_path, monkeypatch):
+    created: list[FakeSupervisor] = []
+
+    class RecordingSupervisor(FakeSupervisor):
+        def __init__(self, run_dir, *, health_timeout_sec=1200.0, **kwargs):
+            super().__init__()
+            created.append(self)
+
+    import eyas.backends.supervisor as supervisor_mod
+
+    monkeypatch.setattr(supervisor_mod, "ServeSupervisor", RecordingSupervisor)
+    parts = _RunParts()
+    cfg = _cfg(_params())
+    cfg["backend"]["name"] = "vllm"
+    _assemble_parts(cfg, tmp_path, parts)
+    assert len(created) == 1
+    _release_parts(parts)
+    assert created[0].stopped == 1
+
+
 def test_managed_assembles_openai_client_on_the_supervised_serve(tmp_path, monkeypatch):
     monkeypatch.delenv("EYAS_MAX_INFLIGHT", raising=False)
     sup = FakeSupervisor()
@@ -203,7 +244,7 @@ def test_assembly_creates_run_owned_supervisor_and_release_stops_it(tmp_path, mo
     monkeypatch.setattr(supervisor_mod, "ServeSupervisor", RecordingSupervisor)
     parts = _RunParts()
     cfg = _cfg(_params(serve_timeout_sec=5.0))
-    _assemble_parts(cfg, tmp_path, parts, None)
+    _assemble_parts(cfg, tmp_path, parts)
     assert len(created) == 1
     sup = created[0]
     assert sup.run_dir == tmp_path
@@ -211,10 +252,10 @@ def test_assembly_creates_run_owned_supervisor_and_release_stops_it(tmp_path, mo
     assert parts.supervisor is sup
     assert len(sup.specs) == 1
     assert sup.stopped == 0
-    _release_parts(parts, None)
+    _release_parts(parts)
     assert sup.stopped == 1
     # idempotent release path: a second release must not double-stop
-    _release_parts(parts, None)
+    _release_parts(parts)
     assert sup.stopped == 1
 
 
@@ -231,6 +272,6 @@ def test_assembly_defaults_serve_timeout_to_1200(tmp_path, monkeypatch):
 
     monkeypatch.setattr(supervisor_mod, "ServeSupervisor", RecordingSupervisor)
     parts = _RunParts()
-    _assemble_parts(_cfg(_params()), tmp_path, parts, None)
+    _assemble_parts(_cfg(_params()), tmp_path, parts)
     assert created[0].health_timeout_sec == 1200.0
-    _release_parts(parts, None)
+    _release_parts(parts)

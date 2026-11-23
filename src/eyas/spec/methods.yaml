@@ -63,12 +63,22 @@ methods:
     why: |
       APE (generates num_candidates=4 in one shot and evaluates the whole pool,
       keeping top1; the demo sampling count uses the defaults). The demo hook
-      attaches demos_per_prompt=2 images per request, so the engine needs the
-      limit_mm_per_prompt.image=2 cap (assembly intersects the declared profile
-      with the engine limit). Demo media is governed by the task's demo hook,
-      per board.
+      attaches demos_per_prompt=2 images per request, so the serve needs the
+      --limit-mm-per-prompt '{"image": 2}' cap. serve_args is a list and
+      overrides REPLACE it wholesale, so the default flags are restated here;
+      the ivl trust-remote-code merge lives in benchmark.yaml combos. Demo
+      media is governed by the task's demo hook, per board.
     strategy: { name: ape, params: {} }
-    backend_patch: { backend.params.engine_kwargs.limit_mm_per_prompt: { image: 2 } }
+    backend_patch:
+      backend.params.serve_args:
+        - --enforce-eager
+        - --no-enable-prefix-caching
+        - --max-num-batched-tokens
+        - "16384"
+        - --max-num-seqs
+        - "512"
+        - --limit-mm-per-prompt
+        - '{"image": 2}'
     judge:
       mcq: { name: mcq_llm, params: { variant: opro, classify_original_task: true } }
 

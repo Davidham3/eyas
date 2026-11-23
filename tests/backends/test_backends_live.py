@@ -1,4 +1,4 @@
-"""slow tier: local engine startup smoke (nightly, requires GPU).
+"""slow tier: local managed-serve startup smoke (nightly, requires GPU).
 
 Excluded by default via `-m 'not slow'`; see the README's GPU-smoke
 line (`uv run pytest -m slow`) for how to run. Skip conditions: EYAS_SLOW_MODEL or
@@ -86,16 +86,25 @@ def _classify_hit(text: str) -> bool:
     return "blue jay" in normalized
 
 
-async def test_vllm_backend_inprocess_smoke():
-    from eyas.backends.vllm import VllmBackend
+async def test_vllm_managed_serve_smoke(tmp_path):
+    """The 0.2.0 transport: a supervised `vllm serve` + OpenAI client, real launch."""
+    from eyas.backends.openai_api import OpenAIBackend
+    from eyas.backends.supervisor import ServeSpec, ServeSupervisor
 
-    backend = VllmBackend(
-        _MODEL, mem_fraction=0.5, context_length=8192, max_running_requests=8, max_inflight=8
-    )
-    out = await _probe(backend)
-    assert out["t1"].text.strip() == "2"
-    assert _classify_hit(out["t2"].text)
-    assert len(out["t3"].text.strip()) > 0
+    supervisor = ServeSupervisor(tmp_path)
+    try:
+        serve = supervisor.ensure(
+            ServeSpec(
+                model_path=_MODEL,
+                gpu_memory_utilization=0.5,
+                serve_args=("--max-model-len", "8192", "--max-num-seqs", "8"),
+            )
+        )
+        backend = OpenAIBackend(base_url=serve.base_url, model=serve.served_model, max_inflight=8)
+        out = await _probe(backend)
+        _assert_consistent(out)
+    finally:
+        supervisor.stop_all()
 
 
 def _assert_consistent(*outputs: dict[str, ChatResponse]) -> None:

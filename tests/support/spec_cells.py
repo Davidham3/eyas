@@ -9,6 +9,7 @@ that used to read ``configs/quickstart_<cell>.yaml`` load through here, so
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from eyas.configspec import Spec, cell_config, load_spec, render_cell_yaml
@@ -51,3 +52,13 @@ def cell_text(dataset: str, method: str, variant: str | None = None) -> str:
     """The cell as generated YAML text — the surface text-level assertions
     (prompt markers, prose scans) used to run against the file contents."""
     return render_cell_yaml(spec(), dataset, method, variant)
+
+
+def serve_image_cap(cfg: dict) -> int:
+    """The serve-side per-prompt image cap declared in backend.params.serve_args
+    (--limit-mm-per-prompt followed by a JSON dict); no flag = vllm's default 1."""
+    args = cfg["backend"].get("params", {}).get("serve_args") or []
+    for i, arg in enumerate(args):
+        if arg == "--limit-mm-per-prompt" and i + 1 < len(args):
+            return int(json.loads(args[i + 1]).get("image", 1))
+    return 1

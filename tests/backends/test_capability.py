@@ -7,16 +7,13 @@ Propositions:
 (a) a synthetic strategy consuming 2 images per request + a backend declaring
     max_images=1 -> build_run_context raises at assembly;
 (b) max_images=None (unknown / server-side limit) -> the bound is skipped;
-(c) runtime wiring: a vllm config with limit_mm_per_prompt image=1 + ape
-    demos_per_prompt=2 -> build_context_from_config raises before any engine
-    launch (the declaration survives the raw->traced->normalized chain).
+(c) an explicit backend_limits argument overrides the backend declaration.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
@@ -37,7 +34,6 @@ from eyas.engine.capability import (
 )
 from eyas.engine.domain import OptimizerState, Prompt, PromptListState
 from eyas.engine.evaluation import AbsoluteEvalModel
-from eyas.engine.runtime import build_context_from_config
 from eyas.engine.strategy import Decision, EvalView, Strategy, build_run_context
 from eyas.tasks.base import Prediction, Sample, Task, Variant
 from eyas.tasks.protocol import IdentityProtocol
@@ -140,48 +136,3 @@ def test_explicit_backend_limits_win_over_declaration():
         backend_limits=BackendLimits(max_images=2),
     )
     assert ctx.primary_objective.key == "accuracy"
-
-
-def _vllm_cfg(tmp_path: Path, image_limit: int | None, demos: int) -> dict[str, Any]:
-    """vllm backend config (dummy model path; the engine is never launched —
-    assembly must verdict before slot.ensure) + ape consuming `demos` images."""
-    params: dict[str, Any] = {"model_path": "dummy"}
-    if image_limit is not None:
-        params["engine_kwargs"] = {"limit_mm_per_prompt": {"image": image_limit}}
-    return {
-        "run": {"name": "y11", "seed": 42, "max_steps": 1},
-        "task": {
-            "name": "demo_shapes",
-            "params": {"shapes": ["square"], "image_dir": str(tmp_path / "images")},
-        },
-        "protocol": {"name": "identity"},
-        "backend": {"name": "vllm", "params": params},
-        "eval_model": {"name": "absolute"},
-        "budget": {"name": "flat"},
-        "strategy": {"name": "ape", "params": {"demos_per_prompt": demos}},
-    }
-
-
-@pytest.mark.parametrize("image_limit", [1, None], ids=["explicit-limit-1", "vllm-default-1"])
-def test_runtime_vllm_image_limit_rejects_before_inference(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, image_limit: int | None
-):
-    # (c) The full config path: vllm declaration -> wrapper chain -> assembly.
-    # Any engine launch before the verdict is a test failure, not a side effect.
-    def _no_launch(**kwargs: Any) -> Any:
-        raise AssertionError("engine launched before assembly validation")
-
-    monkeypatch.setattr("eyas.backends.vllm.launch_vllm_engine", _no_launch)
-    with pytest.raises(ValueError, match="exceeding the backend limit of 1"):
-        build_context_from_config(_vllm_cfg(tmp_path, image_limit, demos=2))
-
-
-def test_runtime_vllm_config_within_limit_assembles(tmp_path: Path):
-    # Positive control: the same config path with a sufficient image limit
-    # assembles cleanly (the rejection above is the intersection, not a
-    # broken vllm config).
-    ctx = build_context_from_config(_vllm_cfg(tmp_path, image_limit=2, demos=2))
-    try:
-        assert ctx.primary_objective.key == "accuracy"
-    finally:
-        ctx.evaluator.backend.close()

@@ -1,8 +1,8 @@
-"""MediaPrefetchLoader and the backends' prefetch seams, fast tests.
+"""MediaPrefetchLoader and the openai prefetch seams, fast tests.
 
 Covers materialization semantics (order preservation / cross-request dedup /
 LoadedImage idempotence / URL pass-through / fail fast) and payload expansion
-on the two consumer paths: vllm / openai. All zero GPU; image
+on the openai consumer path. All zero GPU; image
 decoding depends on PIL, so the whole module skips when the core environment
 lacks it. The fixture PNG is generated with stdlib zlib+struct (no test image
 assets imported)."""
@@ -13,12 +13,10 @@ import asyncio
 import base64
 import json
 import struct
-import sys
 import zlib
 from concurrent.futures import Future
 from io import BytesIO
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -283,8 +281,8 @@ def test_begin_submit_break_rebuilds(tmp_path: Path):
 
 
 def test_resolve_break_fails_fast_then_second_raises_actionable():
-    """vllm mid-window contract: a resolve-time break is fail-fast (the batch
-    dies, siblings cancelled / engine aborted upstream) and discards the pool
+    """Mid-window resolve contract: a resolve-time break is fail-fast (the batch
+    dies upstream) and discards the pool
     so the NEXT begin rebuilds; a second consecutive break (no successful
     harvest between) raises the actionable message."""
     from concurrent.futures.process import BrokenProcessPool
@@ -313,26 +311,6 @@ def test_close_then_reuse_spawns_new_pool(loader, tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# vllm seam: LoadedImage / str mixes go through _multi_modal_data
-# ---------------------------------------------------------------------------
-def test_vllm_multi_modal_data_accepts_loaded_image(tmp_path: Path):
-    from eyas.backends.prepare import PreparedRequest
-    from eyas.backends.vllm import VllmBackend
-
-    a = _write_png(tmp_path / "a.png")
-    li = _loaded(a)
-    backend = VllmBackend(model_path="dummy")
-    single = backend._multi_modal_data(PreparedRequest(prompt="p", images=(li,)))
-    assert single == {"image": li.pil}
-
-    pair = backend._multi_modal_data(PreparedRequest(prompt="p", images=(li, a)))
-    assert isinstance(pair, dict) and isinstance(pair["image"], list)
-    assert pair["image"][0] is li.pil
-    assert isinstance(pair["image"][1], Image.Image)
-    assert backend._multi_modal_data(PreparedRequest(prompt="p")) is None
-
-
-# ---------------------------------------------------------------------------
 # openai seam: LoadedImage -> data URL (raw bytes used directly, same as the str path)
 # ---------------------------------------------------------------------------
 def test_openai_image_url_from_loaded_image(tmp_path: Path):
@@ -347,73 +325,14 @@ def test_openai_image_url_from_loaded_image(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# video decode: connector-shaped fetch, pool submission, async resolution
+# videos: the loader never decodes them — paths/URLs pass through to the serve
 # ---------------------------------------------------------------------------
-def test_decode_video_forwards_file_uri_and_io_kwargs(monkeypatch, tmp_path):
-    from eyas.backends import prefetch as prefetch_mod
-
-    clip = tmp_path / "a.mp4"
-    clip.write_bytes(b"clip")
-    seen = []
-
-    utils = ModuleType("vllm.multimodal.utils")
-    utils.fetch_video = lambda url, video_io_kwargs=None: (
-        seen.append((url, video_io_kwargs)) or SimpleNamespace(media=("frames", {"fps": 2}))
-    )
-    monkeypatch.setitem(sys.modules, "vllm", ModuleType("vllm"))
-    monkeypatch.setitem(sys.modules, "vllm.multimodal", ModuleType("vllm.multimodal"))
-    monkeypatch.setitem(sys.modules, "vllm.multimodal.utils", utils)
-
-    loaded = prefetch_mod.decode_video(str(clip), {"num_frames": 8})
-    assert (loaded.path, loaded.media) == (str(clip), ("frames", {"fps": 2}))
-    assert seen == [(clip.resolve().as_uri(), {"num_frames": 8})]
-
-    remote = prefetch_mod.decode_video("https://example.com/a.mp4")
-    assert remote.path == "https://example.com/a.mp4"
-    assert seen[-1] == ("https://example.com/a.mp4", None)
-
-
-class _FakePool:
-    def __init__(self):
-        self.submissions = []
-
-    def submit(self, fn, *args):
-        self.submissions.append((fn, args))
-        fut = Future()
-        fut.set_result(LoadedVideo(path=args[0], media=("frames",)))
-        return fut
-
-
-def test_materialize_decodes_videos_once_per_path(tmp_path):
-    clip = str(tmp_path / "a.mp4")
-    loader = MediaPrefetchLoader(workers=2, decode_videos=True, video_io_kwargs={"num_frames": 8})
-    pool = _FakePool()
-    loader._pool = pool
-    video_req = ChatRequest(messages=(user_message(VideoPart(clip)),))
-    out = loader.materialize([video_req, video_req])
-    assert out[0].messages[0].content[0].video == LoadedVideo(path=clip, media=("frames",))
-    assert out[1].messages[0].content[0].video == out[0].messages[0].content[0].video
-    assert len(pool.submissions) == 1
-    assert pool.submissions[0][1] == (clip, {"num_frames": 8})
-
-
-def test_materialize_leaves_videos_alone_without_decode(tmp_path):
+def test_materialize_passes_videos_through(tmp_path):
     clip = str(tmp_path / "a.mp4")
     loader = MediaPrefetchLoader(workers=2)
     out = loader.materialize([ChatRequest(messages=(user_message(VideoPart(clip)),))])
     assert out[0].messages[0].content[0].video == clip
     assert loader._pool is None  # no submissions -> no process pool spawned
-
-
-def test_resolve_video_async_passthrough_and_failure():
-    loader = MediaPrefetchLoader(workers=1, decode_videos=True)
-    payload = LoadedVideo(path="a.mp4", media=("frames",))
-    assert asyncio.run(loader.resolve_video_async(payload, {})) is payload
-    assert asyncio.run(loader.resolve_video_async("https://e/a.mp4", {})) == "https://e/a.mp4"
-    fut = Future()
-    fut.set_exception(FileNotFoundError("missing clip"))
-    with pytest.raises(FileNotFoundError):
-        asyncio.run(loader.resolve_video_async("/nope.mp4", {("video", "/nope.mp4"): fut}))
 
 
 def test_resolve_releases_payload_after_the_last_consumer(loader, tmp_path: Path):
