@@ -94,7 +94,47 @@ def resolve_run_dir(cfg: dict[str, Any], output_dir: str | Path | None = None) -
     return run_dir
 
 
-def _build_backend(cfg: dict[str, Any]) -> Any:
+def _build_managed_backend(cfg: dict[str, Any], supervisor: Any | None) -> Any:
+    """``vllm-managed``: a run-owned supervised ``vllm serve`` + an OpenAI
+    client pointed at it. Serve-side params become the ServeSpec (budget
+    checked BEFORE any process launches); everything else passes through to
+    OpenAIBackend, so an unknown param dies with its constructor TypeError."""
+    from eyas.backends.supervisor import ServeSpec, check_budget
+
+    params = dict(cfg.get("params", {}))
+    for required in ("model_path", "gpu_memory_utilization"):
+        if required not in params:
+            raise ValueError(
+                f"backend 'vllm-managed' requires params.{required}"
+                + (
+                    " (per-device declared budgets must sum to <= 0.95; no default)"
+                    if required == "gpu_memory_utilization"
+                    else ""
+                )
+            )
+    spec = ServeSpec(
+        model_path=params.pop("model_path"),
+        gpu_memory_utilization=params.pop("gpu_memory_utilization"),
+        tp_size=params.pop("tp_size", 1),
+        device=params.pop("device", None),
+        serve_args=tuple(params.pop("serve_args", ())),
+    )
+    params.pop("serve_timeout_sec", None)  # supervisor-level; consumed at assembly
+    check_budget([spec])
+    if supervisor is None:
+        raise RuntimeError(
+            "backend 'vllm-managed' needs a run-owned ServeSupervisor"
+            " (assemble via run_experiment / build_context_from_config with supervisor=)"
+        )
+    serve = supervisor.ensure(spec)
+    from eyas.backends.openai_api import OpenAIBackend
+
+    return OpenAIBackend(base_url=serve.base_url, model=serve.served_model, **params)
+
+
+def _build_backend(cfg: dict[str, Any], *, supervisor: Any | None = None) -> Any:
+    if cfg["name"] == "vllm-managed":
+        return _build_managed_backend(cfg, supervisor)
     backend = base_registry.get("backend", cfg["name"])(**cfg.get("params", {}))
     return backend
 
@@ -190,13 +230,18 @@ def build_context_from_config(
     artifacts: Any | None = None,
     run_dir: Path | None = None,
     pool: BackendPool | None = None,
+    supervisor: Any | None = None,
 ) -> Any:
     run_cfg = cfg.get("run", {})
     eval_split = run_cfg.get("eval_split", "train")
     final_eval_split = (run_cfg.get("final_eval") or {}).get("split")
     task = _build_task(cfg["task"])
     protocol = base_registry.get("protocol", cfg.get("protocol", {}).get("name", "identity"))()
-    backend = pool.get(cfg["backend"]) if pool is not None else _build_backend(cfg["backend"])
+    backend = (
+        pool.get(cfg["backend"])
+        if pool is not None
+        else _build_backend(cfg["backend"], supervisor=supervisor)
+    )
     if trace_recorder is not None:
         from eyas.runtime.trace import TracedBackend
 
@@ -403,6 +448,7 @@ class _RunParts:
     ctx: Any = None
     strategy: Any = None
     seeds: list[str] = field(default_factory=list)
+    supervisor: Any = None
 
 
 class _StatusTracker:
@@ -558,8 +604,22 @@ def _assemble_parts(
                     f"(checkpoint digest {digest}, found {reloaded.get(address)!r}) — "
                     f"{run_dir / 'artifacts'} no longer matches the checkpoint"
                 )
+    if cfg.get("backend", {}).get("name") == "vllm-managed":
+        from eyas.backends.supervisor import ServeSupervisor
+
+        # run-owned: created here, stopped in _release_parts — a serve must
+        # never outlive the run that launched it
+        parts.supervisor = ServeSupervisor(
+            run_dir,
+            health_timeout_sec=cfg["backend"].get("params", {}).get("serve_timeout_sec", 1200.0),
+        )
     parts.ctx = build_context_from_config(
-        cfg, trace_recorder=parts.recorder, artifacts=artifacts, run_dir=run_dir, pool=pool
+        cfg,
+        trace_recorder=parts.recorder,
+        artifacts=artifacts,
+        run_dir=run_dir,
+        pool=pool,
+        supervisor=parts.supervisor,
     )
     # the startup config identity rides into every checkpoint snapshot (the
     # resume guard compares against it); path-only keys are excluded, so the
@@ -620,6 +680,11 @@ def _release_parts(parts: _RunParts, pool: BackendPool | None) -> None:
     per-run release is precisely skipped (it would kill the shared engine)."""
     if parts.ctx is not None and pool is None:
         parts.ctx.evaluator.backend.close()
+    if parts.supervisor is not None and pool is None:
+        # run-owned serves die with the run; clearing the slot keeps a second
+        # release (the finally chain can run twice) from double-stopping
+        parts.supervisor.stop_all()
+        parts.supervisor = None
     if parts.recorder is not None:
         parts.recorder.close()
 
