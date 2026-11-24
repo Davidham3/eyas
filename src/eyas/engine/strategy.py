@@ -324,7 +324,10 @@ class Strategy(ABC):
         under OptimizerLoop (no running event loop).
         """
         merged = merge_tier(self.ctx.sampling, self.ctx.sampling_profiles, tier)
-        self.ctx.tier_requests[tier] = self.ctx.tier_requests.get(tier, 0) + len(requests)
+        # Ledger keys are role:tier — role resolves from the same table the
+        # transport routes by, so accounting and routing cannot drift.
+        key = f"{self.ctx.routing.get(tier, 'exec')}:{tier}"
+        self.ctx.tier_requests[key] = self.ctx.tier_requests.get(key, 0) + len(requests)
         # The single routing seam (RFC §A.2): the tier is call-path knowledge,
         # not a ChatRequest field — transport reads it here, one layer below.
         with tier_context(tier):

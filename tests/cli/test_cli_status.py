@@ -91,7 +91,7 @@ def _result_doc(**overrides: Any) -> dict[str, Any]:
         "ranked": [],
         "history": [{"round": 0, "n_candidates": 2, "n_requests": 4}],
         "total_cost": dict(_COST),
-        "cost_by_tier": {"generate": 8, "eval": 12},
+        "cost_by_tier": {"exec:generate": 8, "opt:generate": 12},
         "artifacts": {},
         "final_eval": {
             "split": "test",
@@ -149,7 +149,7 @@ def test_status_full_run_dir(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     assert "hash=abc123def456" in out
     assert "final_eval: split=test" in out
     assert "accuracy=0.9" in out
-    assert "cost by tier: generate=8 eval=12" in out  # the file's own key order
+    assert "cost by tier: exec:generate=8 opt:generate=12" in out  # the file's own key order
     # status.json is the live observation: the checkpoint fallback stays unprinted
     assert "budget state (last checkpoint)" not in out
 

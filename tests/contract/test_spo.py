@@ -621,7 +621,7 @@ def test_spo_votes_bill_the_compare_channel_only():
     votes = _spo_votes(backend)
     # ONE voting round per challenger: rounds=2 → two voting rounds × 16 pairs × 4 votes
     assert len(votes) == cfg.num_pairs * cfg.votes_per_pair * cfg.rounds
-    assert ctx.tier_requests.get("compare") == len(votes)
+    assert ctx.tier_requests.get("exec:compare") == len(votes)
 
 
 def test_spo_vote_group_of_four_swaps_abba_under_single_pair():

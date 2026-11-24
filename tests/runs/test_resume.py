@@ -964,7 +964,7 @@ def test_runtime_resume_reloads_artifacts_and_tier_ledger(
 
     checkpoint = json.loads((run_dir / "checkpoint.json").read_text(encoding="utf-8"))
     assert checkpoint["artifacts"], "checkpoint must freeze the artifact manifest"
-    assert checkpoint["tier_requests"] == {"generate": 3}  # ape's init generation batch
+    assert checkpoint["tier_requests"] == {"exec:generate": 3}  # ape's init generation batch
 
     resumed = run_experiment(_ape_runtime_cfg(), resume=run_dir)
     assert resumed.artifacts == checkpoint["artifacts"]

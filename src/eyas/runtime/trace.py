@@ -43,6 +43,7 @@ from eyas.backends.base import (
     SamplingConfig,
     VideoPart,
 )
+from eyas.backends.routing import current_tier
 
 __all__ = ["TraceRecorder", "TracedBackend", "bucket_batch", "trace_context"]
 
@@ -293,7 +294,12 @@ class TracedBackend(BackendWrapper, InferenceBackend):
     """
 
     def __init__(
-        self, inner: InferenceBackend, recorder: TraceRecorder, trace_slot: str = "candidate"
+        self,
+        inner: InferenceBackend,
+        recorder: TraceRecorder,
+        trace_slot: str = "candidate",
+        *,
+        role: str = "exec",
     ) -> None:
         super().__init__(inner)
         self.recorder = recorder
@@ -303,6 +309,9 @@ class TracedBackend(BackendWrapper, InferenceBackend):
         # must reach through to the real slot. (BackendWrapper.close also passes
         # through; closing the recorder belongs to run_experiment.)
         self.trace_slot = trace_slot
+        # role is the assembly-time backend label (exec/opt/judge...), orthogonal
+        # to the phase/slot ledger buckets; tier rides the routing seam contextvar.
+        self.role = role
         # declared limits pass through the wrapper chain (runtime arms the
         # planner guard from the outermost backend, raw→traced→normalized)
         self.context_window = inner.context_window
@@ -313,6 +322,7 @@ class TracedBackend(BackendWrapper, InferenceBackend):
     ) -> list[ChatResponse]:
         batch_id = self.recorder.next_batch_id()
         start = time.perf_counter()
+        tier = current_tier.get()
         try:
             responses = await self.inner.agenerate(requests, sampling)
         except BaseException as exc:
@@ -324,9 +334,12 @@ class TracedBackend(BackendWrapper, InferenceBackend):
                 "batch_id": batch_id,
                 "index": index,
                 "request_id": req.request_id,
+                "role": self.role,
                 "messages": _redact_messages(req.messages),
                 "response_text": resp.text,
             }
+            if tier is not None:
+                call["tier"] = tier
             if req.raw_prompt is not None:
                 call["raw_prompt"] = req.raw_prompt
             if resp.request_id is not None:
@@ -349,11 +362,15 @@ class TracedBackend(BackendWrapper, InferenceBackend):
         fields: dict[str, Any] = {
             "batch_id": batch_id,
             "slot": self.trace_slot,
+            "role": self.role,
             "backend": type(self.inner).__name__,
             "n_requests": len(requests),
             "sampling": asdict(sampling),
             "latency_ms": round((time.perf_counter() - start) * 1000, 3),
         }
+        tier = current_tier.get()
+        if tier is not None:
+            fields["tier"] = tier
         if error is not None:
             fields["error"] = error
         self.recorder.record("llm_batch", **fields)

@@ -289,3 +289,29 @@ def test_recorder_reopens_in_append_mode(tmp_path):
     events = read_events(tmp_path / "run" / "trace.jsonl")
     assert [e["batch_id"] for e in events] == ["b1", "b-next"]
     assert events[0]["optimizer"] == "cot" and "optimizer" not in events[1]
+
+
+def test_trace_events_tagged_role_and_tier(tmp_path):
+    """Role is the assembly-time backend label; tier is the call-path seam
+    (current_tier). Eval traffic carries role=exec and no tier; optimizer
+    traffic carries both — the two axes are orthogonal (bucket_batch stays
+    phase/slot-based)."""
+    from eyas.backends.routing import tier_context
+
+    recorder = TraceRecorder(tmp_path / "trace.jsonl")
+    opt = TracedBackend(ScriptedMockBackend(responses=["x"]), recorder, role="opt")
+    exec_backend = TracedBackend(ScriptedMockBackend(responses=["y"]), recorder)
+    requests = [ChatRequest(messages=(user_message("q"),))]
+    with tier_context("generate"):
+        opt.generate(requests, SamplingConfig())
+    exec_backend.generate(requests, SamplingConfig())
+    recorder.flush()
+
+    events = read_events(tmp_path / "trace.jsonl")
+    batches = [e for e in events if e["kind"] == "llm_batch"]
+    calls = [e for e in events if e["kind"] == "llm_call"]
+    assert batches[0]["role"] == "opt" and batches[0]["tier"] == "generate"
+    assert batches[1]["role"] == "exec" and "tier" not in batches[1]
+    assert calls[0]["role"] == "opt" and calls[0]["tier"] == "generate"
+    assert calls[1]["role"] == "exec" and "tier" not in calls[1]
+    recorder.close()

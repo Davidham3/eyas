@@ -15,9 +15,9 @@ Propositions pinned here:
 1. **Without a routing entry, a tagged tier cannot change role** — the
    generate-tier call is counted in the ledger but rides exec like all
    eval traffic (the tier->role table is the only role switch).
-2. **With routing, traffic splits and the ledger agrees** — the existing
-   ``cost_by_tier`` counts map 1:1 onto the routing table (per-role
-   accounting needs no new counter; T4 upgrades the keys to ``role:tier``).
+2. **With routing, traffic splits and the ledger agrees** — ``cost_by_tier``
+   keys are ``role:tier``, resolved from the same table transport routes by
+   (per-role accounting needs no new counter).
 """
 
 from __future__ import annotations
@@ -166,7 +166,7 @@ def test_unmapped_tier_stays_on_exec(tmp_path):
     assert opt_mock.call_count == 0
     assert exec_mock.call_count == 5  # 1 generate + 2 prompts x 2 samples
     payload = json.loads((tmp_path / "run" / "result.json").read_text(encoding="utf-8"))
-    assert payload["cost_by_tier"] == {"generate": 1}
+    assert payload["cost_by_tier"] == {"exec:generate": 1}
 
 
 def test_tier_routing_splits_traffic_and_ledger(tmp_path):
@@ -181,8 +181,8 @@ def test_tier_routing_splits_traffic_and_ledger(tmp_path):
     for text, _parts in exec_mock.recorded_requests:
         assert "Classify the animal" in text
         assert "Propose a better instruction." not in text
-    # The existing per-tier ledger maps 1:1 onto the routing table (T3-time
-    # key shape; T4 upgrades to {"opt:generate": 1}).
+    # The ledger resolves role from the same table transport routes by:
+    # accounting and routing share one source (role:tier keys, RFC §A.4).
     payload = json.loads((tmp_path / "run" / "result.json").read_text(encoding="utf-8"))
-    assert payload["cost_by_tier"] == {"generate": 1}
-    assert payload["cost_by_tier"]["generate"] == opt_mock.call_count
+    assert payload["cost_by_tier"] == {"opt:generate": 1}
+    assert payload["cost_by_tier"]["opt:generate"] == opt_mock.call_count

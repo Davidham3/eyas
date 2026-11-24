@@ -9,6 +9,7 @@ override, no test-local router — through ``run_experiment``.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import ClassVar
@@ -176,3 +177,24 @@ def test_eval_traffic_never_rides_opt(tmp_path):
         assert "optimizer" not in text
     for text, _parts in opt_mock.recorded_requests:
         assert "optimizer" in text
+
+
+def test_ledger_keys_carry_role(tmp_path):
+    routing = {
+        "generate": "opt",
+        "evolve": "opt",
+        "gradient": "opt",
+        "synonym": "opt",
+        "compare": "judge",
+    }
+    run_experiment(_cfg("ledger", routing), output_dir=tmp_path / "run")
+    payload = json.loads((tmp_path / "run" / "result.json").read_text(encoding="utf-8"))
+    # role resolves from the same table transport routes by; eval traffic is
+    # untagged and never enters the tier ledger.
+    assert payload["cost_by_tier"] == {
+        "opt:generate": 1,
+        "opt:evolve": 1,
+        "opt:gradient": 1,
+        "opt:synonym": 1,
+        "judge:compare": 1,
+    }

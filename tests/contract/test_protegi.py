@@ -227,7 +227,7 @@ def test_protegi_expansion_pools_paraphrases_under_the_cap():
     assert paraphrases, "no paraphrase (mc) request was issued"
     assert "keeping the semantic meaning" in paraphrases[0]
     # the paraphrase phase runs on the dedicated synonym tier
-    assert ctx.tier_requests.get("synonym") == len(paraphrases)
+    assert ctx.tier_requests.get("exec:synonym") == len(paraphrases)
     assert pools
     offspring = pools[-1]
     assert len(offspring) <= cfg.max_expansion_factor

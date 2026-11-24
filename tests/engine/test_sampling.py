@@ -43,7 +43,7 @@ def test_cost_by_tier_and_profile_override():
     )  # the rest fall back to defaults
     result = OptimizerLoop(ctx).run(ApeStrategy(ApeConfig(3, 2), ctx), ["seed"])
     assert (
-        result.cost_by_tier.get("generate") == 3
+        result.cost_by_tier.get("exec:generate") == 3
     )  # 3 generated candidates, accounted under their tier
     assert (
         "eval" not in result.cost_by_tier

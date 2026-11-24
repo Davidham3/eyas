@@ -208,7 +208,7 @@ def _build_backends(
     for role, section in sections.items():
         backend = _build_backend(section, supervisor=supervisor)
         if trace_recorder is not None:
-            backend = TracedBackend(backend, trace_recorder)
+            backend = TracedBackend(backend, trace_recorder, role=role)
         backends[role] = NormalizingBackend(backend)
     return backends
 
