@@ -156,6 +156,63 @@ def _build_backend(cfg: dict[str, Any], *, supervisor: Any | None = None) -> Any
     return backend
 
 
+def resolve_routing(cfg: dict[str, Any]) -> dict[str, str]:
+    """Validate the backends/routing surface at assembly (fail-fast, survives
+    -O): routing keys are known tiers, values name declared backends, 'exec'
+    is reserved for the execution backend, and aux deployment sampling is an
+    explicit M2 boundary (one global deployment sampling: backend.sampling)."""
+    from eyas.engine.sampling import DEFAULT_TIERS
+
+    backends = cfg.get("backends") or {}
+    routing = cfg.get("routing") or {}
+    if "exec" in backends:
+        raise ValueError("backends name 'exec' is reserved for the execution backend (backend:)")
+    for name, section in backends.items():
+        if "sampling" in section:
+            raise ValueError(
+                f"backends.{name}.sampling is not supported: deployment sampling is global"
+                " (backend.sampling); aux roles inherit it"
+            )
+    unknown_tiers = sorted(set(routing) - set(DEFAULT_TIERS))
+    if unknown_tiers:
+        raise ValueError(
+            f"routing keys {unknown_tiers} are not known tiers; known: {sorted(DEFAULT_TIERS)}"
+        )
+    unknown_targets = sorted(set(routing.values()) - set(backends))
+    if unknown_targets:
+        raise ValueError(
+            f"routing targets {unknown_targets} name no declared backend; declared: {sorted(backends)}"
+        )
+    return dict(routing)
+
+
+def _build_backends(
+    cfg: dict[str, Any], *, supervisor: Any | None = None, trace_recorder: Any | None = None
+) -> dict[str, Any]:
+    """One client per role (exec + backends.*), each wrapped traced→normalized.
+    The per-device budget preflight covers EVERY managed spec (distinct specs
+    only — identical specs reuse one serve) and runs before any launch."""
+    from eyas.backends.normalize import NormalizingBackend
+    from eyas.backends.supervisor import check_budget
+    from eyas.runtime.trace import TracedBackend
+
+    sections = {"exec": cfg["backend"], **(cfg.get("backends") or {})}
+    managed: dict[str, Any] = {}
+    for section in sections.values():
+        if section.get("name") in _MANAGED_NAMES:
+            spec, _, _ = _parse_managed_params(section.get("params", {}))
+            managed[spec.key()] = spec
+    if managed:
+        check_budget(list(managed.values()))
+    backends: dict[str, Any] = {}
+    for role, section in sections.items():
+        backend = _build_backend(section, supervisor=supervisor)
+        if trace_recorder is not None:
+            backend = TracedBackend(backend, trace_recorder)
+        backends[role] = NormalizingBackend(backend)
+    return backends
+
+
 def _build_task(cfg: dict[str, Any]) -> Any:
     return base_registry.get("task", cfg["name"])(**cfg.get("params", {}))
 
@@ -205,17 +262,25 @@ def build_context_from_config(
     final_eval_split = (run_cfg.get("final_eval") or {}).get("split")
     task = _build_task(cfg["task"])
     protocol = base_registry.get("protocol", cfg.get("protocol", {}).get("name", "identity"))()
-    backend = _build_backend(cfg["backend"], supervisor=supervisor)
-    if trace_recorder is not None:
-        from eyas.runtime.trace import TracedBackend
+    routing = resolve_routing(cfg)
+    if cfg.get("backends") or routing:
+        from eyas.backends.routing import RoutingBackend
 
-        backend = TracedBackend(backend, trace_recorder)
-    # Response normalization sits at the outermost layer (single chokepoint):
-    # text is always the clean answer; unstripped inline think would pollute
-    # parse and the judge prompt.
-    from eyas.backends.normalize import NormalizingBackend
+        backend = RoutingBackend(
+            _build_backends(cfg, supervisor=supervisor, trace_recorder=trace_recorder), routing
+        )
+    else:
+        backend = _build_backend(cfg["backend"], supervisor=supervisor)
+        if trace_recorder is not None:
+            from eyas.runtime.trace import TracedBackend
 
-    backend = NormalizingBackend(backend)
+            backend = TracedBackend(backend, trace_recorder)
+        # Response normalization sits at the outermost layer (single chokepoint):
+        # text is always the clean answer; unstripped inline think would pollute
+        # parse and the judge prompt.
+        from eyas.backends.normalize import NormalizingBackend
+
+        backend = NormalizingBackend(backend)
     judge = _build_judge(cfg.get("judge"))
     eval_model = _build_eval_model(cfg.get("eval_model", {"name": "absolute"}), task)
     budget = _build_budget(cfg.get("budget", {"name": "flat"}))
@@ -705,11 +770,14 @@ def _shared_supervisor(configs: list[dict[str, Any]], log_dir: Path) -> Any:
     config is managed. Preflight: the DISTINCT specs (identical specs reuse
     one serve, so they must not be double-counted) must fit the per-device
     budget together — co-resident serves are refused before any run starts."""
-    managed = [
-        cfg["backend"].get("params", {})
-        for cfg in configs
-        if cfg.get("backend", {}).get("name") in _MANAGED_NAMES
-    ]
+    managed = []
+    for cfg in configs:
+        sections = [cfg.get("backend", {}), *(cfg.get("backends") or {}).values()]
+        managed.extend(
+            section.get("params", {})
+            for section in sections
+            if section.get("name") in _MANAGED_NAMES
+        )
     if not managed:
         return None
     from eyas.backends.supervisor import ServeSupervisor, check_budget
