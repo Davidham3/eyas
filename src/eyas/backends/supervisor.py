@@ -10,6 +10,7 @@ probe are injection seams: the whole contract is testable with zero GPU.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
@@ -157,7 +158,7 @@ class ServeSupervisor:
         base_url = f"http://127.0.0.1:{port}/v1/"
         log_dir = self.run_dir / "serve"
         log_dir.mkdir(parents=True, exist_ok=True)
-        log_path = log_dir / f"{spec.key()[:8]}.log"
+        log_path = log_dir / f"{hashlib.sha256(spec.key().encode()).hexdigest()[:8]}.log"
         cmd = [
             sys.executable,
             "-m",

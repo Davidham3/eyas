@@ -15,6 +15,9 @@
         "--limit-mm-per-prompt",
         "{\"image\": 2}"
       ]
+    },
+    "sampling": {
+      "thinking": false
     }
   },
   "budget": {

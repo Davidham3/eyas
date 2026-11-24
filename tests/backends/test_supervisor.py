@@ -215,6 +215,18 @@ def test_ports_are_distinct(tmp_path: Path) -> None:
     sup.stop_all()
 
 
+def test_log_names_are_distinct_and_filesystem_safe(tmp_path: Path) -> None:
+    # both specs serialize to JSON starting '{"device': a key-prefix name would
+    # collide (and overwrite) across every device=None serve
+    sup = supervisor(tmp_path, SpawnRecorder(), lambda url: True)
+    a = sup.ensure(spec(model_path="/models/a"))
+    b = sup.ensure(spec(model_path="/models/b"))
+    assert a.log_path != b.log_path
+    assert a.log_path.name.endswith(".log")
+    assert "{" not in a.log_path.name and '"' not in a.log_path.name
+    sup.stop_all()
+
+
 def test_serve_spec_key_is_canonical() -> None:
     assert spec().key() == spec().key()
     assert spec().key() != spec(gpu_memory_utilization=0.8).key()
