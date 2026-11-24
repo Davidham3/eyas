@@ -23,6 +23,7 @@ from random import Random
 from typing import Any, ClassVar, Literal
 
 from eyas.backends.base import InferenceBackend, SamplingConfig
+from eyas.backends.routing import tier_context
 from eyas.backends.scheduling import run_sync
 from eyas.core.objective import Objective
 from eyas.engine.artifacts import ArtifactStore
@@ -143,6 +144,10 @@ class RunContext:
         default_factory=lambda: dict(DEFAULT_TIERS)
     )
     tier_requests: dict[str, int] = field(default_factory=dict)
+    #: tier -> named backend, the assembly-resolved routing table (empty for
+    #: single-role runs). The ledger resolves role from the same table the
+    #: transport routes by — accounting and routing share one source.
+    routing: dict[str, str] = field(default_factory=dict)
     #: The run dir, set by the runtime (``None`` for library use). The loop reads
     #: the run's observation files from here — ``--resume`` refills the round clock
     #: below from this dir's ``status.json``.
@@ -320,7 +325,10 @@ class Strategy(ABC):
         """
         merged = merge_tier(self.ctx.sampling, self.ctx.sampling_profiles, tier)
         self.ctx.tier_requests[tier] = self.ctx.tier_requests.get(tier, 0) + len(requests)
-        return run_sync(self.ctx.evaluator.agenerate_prompts(requests, merged))
+        # The single routing seam (RFC §A.2): the tier is call-path knowledge,
+        # not a ChatRequest field — transport reads it here, one layer below.
+        with tier_context(tier):
+            return run_sync(self.ctx.evaluator.agenerate_prompts(requests, merged))
 
     @abstractmethod
     def init(self, seeds: Sequence[Prompt]) -> OptimizerState: ...
@@ -857,6 +865,7 @@ def build_run_context(
     artifacts: Any | None = None,
     sampling: SamplingConfig | None = None,
     sampling_profiles: dict[str, SamplingConfig] | None = None,
+    routing: dict[str, str] | None = None,
     eval_split: str = "train",
     final_eval_split: str | None = None,
     seed: int = 42,
@@ -906,6 +915,7 @@ def build_run_context(
         sample_ids=sample_ids,
         sampling=sampling or SamplingConfig(),
         sampling_profiles={**DEFAULT_TIERS, **(sampling_profiles or {})},
+        routing=dict(routing or {}),
         artifacts=store_obj,
         max_steps=max_steps,
         run_dir=run_dir,

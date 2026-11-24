@@ -310,6 +310,7 @@ def build_context_from_config(
         artifacts=artifacts,
         sampling=sampling,
         sampling_profiles=sampling_profiles,
+        routing=routing,
         eval_split=eval_split,
         final_eval_split=final_eval_split,
         seed=int(run_cfg.get("seed", 42)),
