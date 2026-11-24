@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -53,6 +54,7 @@ class Task(ABC):
     # Injected by config assembly (_build_task); direct construction may leave
     # it None (no demos declaration, no demo block).
     demos: DemoSpec | None = None
+    demo_samples: tuple[Sample, ...] = ()
 
     @abstractmethod
     def load_split(self, split: str) -> Sequence[Sample]: ...
@@ -69,3 +71,35 @@ class Task(ABC):
     def demo_media_parts(self, sample: Sample) -> Sequence[Part]:
         """Media a few-shot demo may attach for this sample (few-shot induction)."""
         return ()
+
+    def prepare_demos(self, seed: int, exclude_ids: frozenset[str]) -> None:
+        """Draw the demo block at assembly: pool = source split minus every
+        scored sample id. Same seed + same exclusion -> same sequence."""
+        spec = self.demos
+        if spec is None or spec.n_shots == 0:
+            self.demo_samples = ()
+            return
+        pool = [s for s in self.load_split(spec.source) if s.id not in exclude_ids]
+        if len(pool) < spec.n_shots:
+            raise RuntimeError(
+                f"task {self.name!r}: leak-free pool has {len(pool)} samples, "
+                f"need n_shots={spec.n_shots} (scoring windows leave too few "
+                f"{spec.source} samples; use a held-out eval split)"
+            )
+        rng = random.Random(seed)
+        if spec.sampling == "stratified":
+            groups: dict[str, list[Sample]] = {}
+            for s in pool:
+                groups.setdefault(str(s.references["label"]), []).append(s)
+            for label in groups:
+                rng.shuffle(groups[label])
+            chosen: list[Sample] = []
+            labels = sorted(groups)
+            while len(chosen) < spec.n_shots:
+                for label in labels:
+                    if groups[label] and len(chosen) < spec.n_shots:
+                        chosen.append(groups[label].pop())
+        else:
+            chosen = rng.sample(pool, spec.n_shots)
+        rng.shuffle(chosen)
+        self.demo_samples = tuple(chosen)

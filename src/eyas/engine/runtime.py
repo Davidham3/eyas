@@ -271,6 +271,10 @@ def build_context_from_config(
     eval_split = run_cfg.get("eval_split", "train")
     final_eval_split = (run_cfg.get("final_eval") or {}).get("split")
     task = _build_task(cfg["task"])
+    if task.demos is not None and task.demos.n_shots > 0:
+        scoring_splits = {eval_split, final_eval_split} - {None}
+        exclude_ids = frozenset(s.id for split in scoring_splits for s in task.load_split(split))
+        task.prepare_demos(seed=int(run_cfg.get("seed", 42)), exclude_ids=exclude_ids)
     protocol = base_registry.get("protocol", cfg.get("protocol", {}).get("name", "identity"))()
     routing = resolve_routing(cfg)
     if cfg.get("backends") or routing:
