@@ -93,6 +93,57 @@ backend:
 
 The fastest end-to-end path onto your own endpoint is the [Getting started](getting-started.md) config: save `quickstart_textvqa_opro.yaml`, keep its `openai` backend section, fill `base_url`/`model`, and export the key named in `api_key_env`. Per-machine values can ride `--set` (`--set backend.params.base_url=...`, `--set backend.params.model=...`). Repository checkouts also have the docs story's single-pass baseline pre-wired as the `textvqa/raw` cell's `openai` variant: `uv run eyas run --cell textvqa/raw --variant openai`, or `uv run eyas gen-configs --cell textvqa/raw --variant openai` to export it as a file (developer path).
 
+## Role routing: named backends per tier
+
+A single-role run uses one backend for everything. Paper-faithful setups
+often need the **optimizer** (or judge) to be a different model from the
+one under test. Two optional sections express that without touching any
+strategy code:
+
+```yaml
+backend:                      # the execution role (the model under test)
+  name: vllm
+  params:
+    model_path: /models/Qwen3.5-9B
+    gpu_memory_utilization: 0.5     # explicit and required for managed serves
+
+backends:                     # named extra backends (any backend kind)
+  opt:
+    name: vllm
+    params: {model_path: /models/Qwen3.5-2B, gpu_memory_utilization: 0.45}
+  judge:
+    name: openai
+    params: {base_url: ..., model: ..., api_key_env: JUDGE_KEY}
+
+routing:                      # tier -> named backend
+  generate: opt               # OPRO instruction generation, APE sampling
+  gradient: opt               # ProTeGi critiques/edits
+  compare: judge              # SPO votes, LLM-judged games
+```
+
+Resolution rules:
+
+- `backend` is always the reserved role `exec`; a `backends` entry named
+  `exec` is refused at assembly.
+- A tier with no `routing` entry rides `exec`. Evaluation traffic is
+  untagged and **always** rides `exec` — routing moves optimizer/judge
+  calls, never the measurement of the model under test.
+- `routing` keys must be known tiers (`generate/evolve/gradient/synonym/compare`)
+  and values must name a declared backend; both are validated fail-fast at
+  assembly, before any serve launches.
+- Deployment sampling stays global: `backend.sampling` applies to every
+  role, and a `sampling` section on an aux backend is refused (aux roles
+  inherit the deployment baseline; tier profiles still merge per call).
+- The memory-budget rule covers **all** managed serves on a device, aux
+  included: every `gpu_memory_utilization` is explicit, and the per-device
+  declared sum must stay ≤ 0.95 or assembly fails fast.
+
+Observability: the cost ledger keys are `role:tier` (e.g. `opt:generate`),
+resolved from the same table the transport routes by; trace events carry
+`role` and `tier` fields; `result.json` / `status.json` echo the routing
+table (`{}` for single-role runs) next to the supervised-serve table, so
+which model served which tier is recorded provenance, not folklore.
+
 ## Sampling semantics: deployment layer vs. algorithm tiers
 
 `backend.sampling` sets **deployment-level** defaults (temperature, `max_new_tokens`, `top_p`, `top_k`, `repetition_penalty`, `seed`). The special three-state `thinking` flag (`None` = leave the server default, `True`/`False` = force on/off) controls reasoning-mode rendering.

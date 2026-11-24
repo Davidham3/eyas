@@ -241,3 +241,31 @@ def test_run_plan_shares_one_supervisor_and_stops_it(tmp_path, fake_serves):
     assert len(created) == 1
     assert len(spawn.calls) == 1
     assert spawn.last.terminated
+
+
+def _routing_cfg(routing: dict[str, str] | None) -> dict[str, object]:
+    cfg = _managed_cfg("routing_echo")
+    cfg["backend"] = {"name": "mock", "params": {"responses": ["cat"], "cycle": True}}
+    if routing is not None:
+        cfg["backends"] = {"opt": {"name": "mock", "params": {"responses": ["ok"], "cycle": True}}}
+        cfg["routing"] = routing
+    return cfg
+
+
+def test_result_echoes_routing_table(tmp_path):
+    run_experiment(_routing_cfg({"generate": "opt"}), output_dir=tmp_path / "r")
+    assert _result(tmp_path / "r")["routing"] == {"generate": "opt"}
+    # the field is always present (serves precedent): single-role runs echo {}
+    run_experiment(_routing_cfg(None), output_dir=tmp_path / "single")
+    assert _result(tmp_path / "single")["routing"] == {}
+
+
+def test_status_echoes_routing_and_serves(tmp_path):
+    run_experiment(_routing_cfg({"generate": "opt"}), output_dir=tmp_path / "r")
+    status = json.loads((tmp_path / "r" / "status.json").read_text(encoding="utf-8"))
+    assert status["schema_version"] == 1  # additive field, no schema bump
+    assert status["routing"] == {"generate": "opt"}
+    assert status["serves"] == []  # mock run: no supervised serves
+    run_experiment(_routing_cfg(None), output_dir=tmp_path / "single")
+    status = json.loads((tmp_path / "single" / "status.json").read_text(encoding="utf-8"))
+    assert status["routing"] == {}

@@ -219,7 +219,13 @@ class RunResult:
     def best_text(self) -> str | None:
         return None if self.best is None else self.texts.get(self.best.prompt_id)
 
-    def export(self, path: Any, *, serves: list[dict[str, Any]] | None = None) -> None:
+    def export(
+        self,
+        path: Any,
+        *,
+        serves: list[dict[str, Any]] | None = None,
+        routing: dict[str, str] | None = None,
+    ) -> None:
         payload = {
             "best": (
                 None
@@ -260,6 +266,9 @@ class RunResult:
             # provenance of the supervised serves this run rode (empty for
             # mock/external-server runs — the field is always present)
             "serves": list(serves) if serves is not None else [],
+            # tier -> named backend provenance ({} for single-role runs —
+            # always present, same convention as serves)
+            "routing": dict(routing) if routing is not None else {},
         }
         write_json_atomic(Path(path), json.dumps(payload, ensure_ascii=False, indent=2))
 

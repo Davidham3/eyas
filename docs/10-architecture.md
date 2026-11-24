@@ -228,6 +228,17 @@ irreproducible, so pinning is a methodological requirement, not a waiver
 (pinned by tests/engine/test_planner_channel.py: two runs with different deployment
 seed/thinking produce byte-identical judging requests).
 
+The tier axis doubles as the **role-routing axis** (0.2.0): the tier name
+does not ride on `ChatRequest` — `Strategy.generate` sets it into a
+contextvar around the call (the single seam, precedent: the trace-label
+contextvar), and a `RoutingBackend` at the transport layer resolves
+`tier -> named backend` from the config's `routing` table. Untagged
+traffic (the evaluator's deployment-sampling calls) and unmapped tiers
+ride the reserved `exec` backend; strategy and evaluator code are
+untouched. The cost ledger keys are `role:tier`, resolved from the same
+table, and `result.json` / `status.json` echo the routing table as
+provenance (tests/contract/test_role_routing_contract.py).
+
 ## 7. Single chokepoint for resources and context (RequestPlanner)
 
 ```python

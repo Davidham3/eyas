@@ -544,6 +544,10 @@ class _StatusTracker:
         # observer can see which supervised serves the run is riding
         sup = self._parts.supervisor
         next_state["serves"] = sup.table() if sup is not None else []
+        # routing echo rides the same additive convention ({} before assembly
+        # completes and for single-role runs)
+        ctx = self._parts.ctx
+        next_state["routing"] = dict(ctx.routing) if ctx is not None else {}
         self._state = next_state
         status_mod.write_status(self._run_dir, next_state)
 
@@ -708,6 +712,7 @@ def _run_and_finalize(
     result.export(
         run_dir / "result.json",
         serves=parts.supervisor.table() if parts.supervisor is not None else [],
+        routing=parts.ctx.routing,
     )
     (run_dir / "run_config.json").write_text(
         json.dumps(_redacted_config(cfg), ensure_ascii=False, indent=2, default=str),
