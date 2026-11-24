@@ -121,11 +121,11 @@ runs a compatibility check, and illegal assemblies **fail at startup**.
 
 The backend side of rule 3 is declared on `InferenceBackend` itself:
 `context_window` and `max_images` (both `int | None`; `None` = unknown/server-side,
-that bound is skipped). vllm reports its effective engine window and its
-`limit_mm_per_prompt` image cap (default 1, vllm's own default); a remote
-OpenAI-compatible endpoint declares `None` unless told. `build_run_context`
+that bound is skipped). The HTTP backends declare `None` unless told an explicit
+`context_window`; the managed serve's image cap rides `--limit-mm-per-prompt` in
+`serve_args` and is enforced server-side per request. `build_run_context`
 intersects the strategy's `ResourceProfile.max_images` with the declared cap, so
-a multi-image strategy over the backend limit is rejected at startup.
+a multi-image strategy over a declared backend limit is rejected at startup.
 
 > **Effect**: a method that would have run to completion and reported `—` is a red light at
 > second 0 of `eyas run`, and a method that declares objectives no installed eval model
@@ -261,13 +261,14 @@ requests and SROIE large images blowing the window all hit this one guard rail.
   empty response with `finish_reason=OVER_WINDOW_FINISH` and the rest of the
   batch is unaffected.
 - The window guard is ARMED from the window the backend declares
-  (`InferenceBackend.context_window`; the vllm engine reports its engine value, a
-  remote OpenAI-compatible endpoint that was not told declares `None`, and there
+  (`InferenceBackend.context_window`; an explicit `context_window` param arms it,
+  a managed serve or remote endpoint that was not told declares `None`, and there
   the guard stays disarmed: its over-window signal rides the server
   error). `build_run_context` plumbs it into both `validate_assembly` and the
   `RequestPlanner`, so the guard is armed before the first request is planned.
-  The same declaration path carries `InferenceBackend.max_images` (vllm: its
-  `limit_mm_per_prompt` image entry, default 1; openai: `None` = server-side):
+  The same declaration path carries `InferenceBackend.max_images` (HTTP
+  backends: `None` = server-side; the managed serve's cap rides
+  `--limit-mm-per-prompt` in `serve_args`):
   the assembly-time intersection with `ResourceProfile.max_images` is live, so
   an over-limit multi-image strategy fails at startup, not request by request
   at the planner.

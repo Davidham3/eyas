@@ -13,6 +13,15 @@
 > authoritative effect scoreboard** is docs/08 (full-scale splits, seven models, all
 > 8 methods per dataset, regenerated from the bench run set); where the two disagree,
 > docs/08 is the published reading.
+>
+> **Transport provenance (0.2.0)**: every number below was measured on the 0.1.0
+> in-process vLLM engine, and the narrative is kept as measured (history shelf).
+> 0.2.0 retires that path: `backend.name: vllm` now runs a supervised `vllm serve`
+> behind the same OpenAI-compatible client. A transport audit measured 40/40
+> byte-identical greedy outputs across the two paths (Qwen3.5-2B, vllm 0.29.0,
+> temperature 0, seed 42, thinking off), so the record stands as the same-weights
+> baseline; the cells reproduce through the managed surface
+> (`gpu_memory_utilization` + `serve_args`).
 
 ## 1. Datasets and tasks
 

@@ -140,7 +140,7 @@ Points that generalize to any strategy:
 
 ## Run it
 
-`rs_demo.yaml` is the [guided tour](guided-tour.md)'s `tutorial_shapes.yaml` (shipped as `configs/tutorial_shapes.yaml` in a repository checkout) with two edits: a `plugins` line on top, and the `strategy` section swapped for your method. Save it as `rs_demo.yaml` next to `my_strategy.py`. The zero-data shapes task keeps the smoke test free of datasets, and the `openai` backend section (base_url / model / api key env: point them at any OpenAI-compatible endpoint, as in [Inference backends](backends.md)) keeps it free of in-process engines:
+`rs_demo.yaml` is the [guided tour](guided-tour.md)'s `tutorial_shapes.yaml` (shipped as `configs/tutorial_shapes.yaml` in a repository checkout) with two edits: a `plugins` line on top, and the `strategy` section swapped for your method. Save it as `rs_demo.yaml` next to `my_strategy.py`. The zero-data shapes task keeps the smoke test free of datasets, and the `openai` backend section (base_url / model / api key env: point them at any OpenAI-compatible endpoint, as in [Inference backends](backends.md)) keeps it free of local GPU serves:
 
 ```yaml
 # rs_demo.yaml

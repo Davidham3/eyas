@@ -18,57 +18,62 @@ request = ChatRequest(
 )
 ```
 
-`ImagePart` accepts a local path, a URL, or a preloaded `LoadedImage` payload. Template rendering is deliberately **not** part of this layer: the in-process engine (vLLM) renders the messages with the model's chat template on the client side; the OpenAI-compatible backend sends the messages and lets the server render. That split is what keeps both shapes behaviorally identical for the same weights and template.
+`ImagePart` accepts a local path, a URL, or a preloaded `LoadedImage` payload. Template rendering is deliberately **not** part of this layer: the server applies the model's shipped chat template, and eyas sends the canonical messages over the OpenAI-compatible transport. One rendering authority is what keeps a local serve and a remote endpoint behaviorally identical for the same weights and template (greedy outputs were measured byte-identical across transports).
 
 Responses are uniform too: `ChatResponse.text` is the clean answer (inline thinking is stripped into `reasoning` by the normalizing wrapper that sits in front of every engine), `finish_reason` records truncation/over-window events, and `usage` carries token counts.
 
 ## The two inference backends
 
-| Name | Class | Install | Typical use |
+| Name | What it is | Install | Typical use |
 | --- | --- | --- | --- |
-| `vllm` | In-process vLLM engine | `uv pip install "eyas[vllm]"` | Throughput runs on your own GPU |
+| `vllm` / `vllm-managed` | A supervised local `vllm serve` + the OpenAI-compatible client | `uv pip install "eyas[vllm]"` | Throughput runs on your own GPU |
 | `openai` | OpenAI-compatible HTTP client | `uv pip install "eyas[api]"` | Any remote endpoint serving `/v1/chat/completions` |
+
+Both shapes speak the same single transport: OpenAI-compatible HTTP, with rendering owned by the server. `vllm` is sugar for `vllm-managed` — the framework launches and supervises the serve process itself, then points the same client at it. The eyas process never imports vllm/torch/transformers; the heavy stack lives in the serve environment.
 
 The registry carries one more entry beyond these two: the framework's scripted in-repo test backend, the zero-GPU fixture the whole `tests/` contract suite drives every task and strategy through (it is what the contract-test sections of the custom-task and custom-method tutorials point at).
 
-### In-process engine (`vllm`)
+### Managed local serve (`vllm` / `vllm-managed`)
 
 ```yaml
 backend:
-  name: vllm
+  name: vllm                          # sugar for vllm-managed
   params:
-    model_path: /path/to/Qwen3.5-9B     # local checkpoint directory
-    max_inflight: 512                   # client-side concurrency window
-    prefetch_workers: 8                 # multiprocess image prefetch (0 = off)
-    engine_kwargs:                      # passed straight to the engine
-      enforce_eager: true
-      max_num_batched_tokens: 16384
+    model_path: /path/to/Qwen3.5-9B   # local checkpoint directory
+    gpu_memory_utilization: 0.9       # required, explicit; per-device sums <= 0.95
+    max_inflight: 512                 # client-side concurrency window
+    serve_args:                       # raw `vllm serve` CLI passthrough
+      - --enforce-eager
+      - --max-num-batched-tokens
+      - "16384"
   sampling:
     temperature: 0.0
     max_new_tokens: 1024
 ```
 
-- `max_inflight` is the **client-side in-flight window**: requests slide in continuously, no batch barriers. Raise it until the engine saturates; the `EYAS_MAX_INFLIGHT` environment variable overrides it without touching the config (invalid values fail fast).
-- `prefetch_workers > 0` enables the framework's image prefetch loader: images are decoded in worker processes and handed to the engine as loaded payloads, so the GPU never waits on disk.
-- `engine_kwargs` are engine-native; tune them for your card and serving profile.
+- **The serve lifecycle is run-owned.** The framework launches `vllm serve` on a free port, gates readiness on `/v1/models` (fail-fast with the serve log tail on timeout or process death; `serve_timeout_sec`, default 1200, is the health budget), and tears the serve down at run end. Serve logs land in `<run_dir>/serve/`, and the live serve table is echoed into `result.json` and `status.json` (`serves`).
+- **The memory budget is explicit.** `gpu_memory_utilization` is required (no default): it is the fraction of the card's total memory the serve may use. Declared fractions sharing one device must sum to ≤ 0.95 — an over-budget config is refused at assembly, before any serve launches. `tp_size` and `device` (a `CUDA_VISIBLE_DEVICES` value) place the serve on multi-GPU machines.
+- **`serve_args`** passes raw CLI flags straight to `vllm serve` (`--max-model-len`, `--trust-remote-code`, `--limit-mm-per-prompt`, ...). Lists are replaced wholesale by config overrides, so a patch that touches `serve_args` restates the full list.
+- `max_inflight` is the **client-side in-flight window**: requests slide in continuously, no batch barriers. Raise it until the serve saturates; the `EYAS_MAX_INFLIGHT` environment variable overrides it without touching the config (invalid values fail fast).
+- `prefetch_workers > 0` optionally enables the framework's client-side image prefetch loader: images are read and decoded in worker processes and sent as base64 data URLs, so the request path never waits on disk. Videos always pass through as paths/URLs for the serve to fetch.
+- **Sweeps reuse serves.** In `--spec`/`--matrix` mode (and `--config` mode with `--share-backends`) one supervisor serves the whole sweep: identical serve specs share one `vllm serve`, and every serve is stopped when the sweep ends.
 
 #### WSL2 and small GPUs
 
 **WSL2:** vLLM 0.25 and later default to the V2 model runner, which requires CUDA
 unified virtual addressing (UVA). WSL2's GPU paravirtualization does not expose UVA, so
-the engine fails at startup with `RuntimeError: UVA is not available`. Export
-`VLLM_USE_V2_MODEL_RUNNER=0` before launching to fall back to the V1 runner (same
+the serve fails at startup with `RuntimeError: UVA is not available`. Export
+`VLLM_USE_V2_MODEL_RUNNER=0` in the environment that runs eyas (the supervised serve
+inherits it) to fall back to the V1 runner (same
 results; slightly slower host-to-device staging). This is a vLLM variable, not an Eyas
 one; native Linux is unaffected, and native Windows has no official vLLM build (its
 WSL2/Docker path hits the same limitation).
 
-**Small cards:** the lifecycle manager folds `gpu_memory_utilization` to measured free
-memory minus the warmup reserve (`EYAS_VLLM_WARMUP_RESERVE_GIB`, default `4.5` GiB). On
-an 8 GB card shared with a desktop, that default can fold the fraction below `0.5` and
-the engine refuses to start. Lower the reserve (for example
-`EYAS_VLLM_WARMUP_RESERVE_GIB=1.0`) and cap `engine_kwargs.max_model_len` /
-`max_num_seqs` / `max_num_batched_tokens`. Measured here: a 2B INT4
-(compressed-tensors) model over 74 pet images peaked at 7.4 of 8.2 GB and finished in
+**Small cards:** `gpu_memory_utilization` is an explicit fraction of the card's total
+memory — nothing is auto-folded. On an 8 GB card shared with a desktop, declare a
+fraction that leaves the desktop its share, and cap `--max-model-len` /
+`--max-num-seqs` / `--max-num-batched-tokens` through `serve_args`. Measured here: a 2B
+INT4 (compressed-tensors) model over 74 pet images peaked at 7.4 of 8.2 GB and finished in
 223 s; a 4B INT4 model needs noticeably more headroom.
 
 ### OpenAI-compatible endpoints (`openai`)
@@ -129,9 +134,7 @@ All knobs below are read from the process environment; unset means the listed de
 | `EYAS_LOG_LEVEL` | `INFO` | Framework log level: `DEBUG` / `INFO` / `WARNING` / `ERROR` (case-insensitive); invalid values fail fast. `DEBUG` opens the phase-breadcrumb inventory (`[loop]`, `[eval]`, `[planner]`, `[prefetch]`, ...). |
 | `EYAS_DATASET_ROOT` (fallback `DATASET_ROOT`) | unset | Root directory for named-dataset path resolution when a task config omits explicit `data_dir` / `images_dir`; `EYAS_DATASET_ROOT` wins over `DATASET_ROOT`. Explicit config paths always win over both. |
 
-Two more environment facts, not user knobs: the vllm backend sets `VLLM_USE_FLASHINFER_SAMPLER=0` at engine launch unless you already set it (the flashinfer sampler's JIT fails in CUDA < 12.9 containers), and prefetch worker processes force `CUDA_VISIBLE_DEVICES=""` internally so media decode stays on CPU.
-
-The GPU timing probe helper (`scripts/probe_gpu_timing.py` in a repository checkout) reads three variables of its own: `EYAS_PROBE_MODEL_PATH` (model weights directory), `EYAS_PROBE_DATA_DIR` (dataset JSON directory), and `EYAS_PROBE_IMAGES_DIR` (image directory). Their defaults are `/path/to/...` placeholders, so set all three to real paths before running the probe; the framework runtime never reads them.
+One more environment fact, not a user knob: the supervised serve inherits the eyas process environment, so vLLM variables you export reach it — e.g. `VLLM_USE_FLASHINFER_SAMPLER=0` in CUDA < 12.9 containers, where the flashinfer sampler's JIT fails. When `backend.params.device` is set, the supervisor injects `CUDA_VISIBLE_DEVICES` for the serve process.
 
 ## Adding your own backend
 
@@ -158,8 +161,8 @@ class MyBackend(InferenceBackend):
 Rules of the road:
 
 - Return responses **in input order**, one per request; never raise for a single bad request if the batch can continue: encode per-request failure in the response (that is what `finish_reason` is for).
-- Route sync calls through the provided `generate()` helper: it uses the framework's process-resident event loop; calling `asyncio.run` yourself will deadlock in-process engines.
-- Bump the activity watchdog (`eyas.backends.vllm` shows the pattern) on every engine interaction if you implement long-blocking calls.
+- Route sync calls through the provided `generate()` helper: it uses the framework's process-resident event loop; calling `asyncio.run` yourself fights that loop.
+- Bump the activity watchdog (`eyas.backends.supervisor` and the batch scheduler show the pattern) on every long-blocking interaction if you implement one.
 - Verify backend-agnosticism: the same config with `name` swapped should produce statistically identical scores (the published benchmark's backend-consistency experiment is exactly this check).
 
 The worked example is [`examples/plugin_backend/`](../../examples/plugin_backend/README.md) in a repository checkout: a third-party backend registered via the config `plugins` key (or entry points, for packaged plugins), with a runnable config and a CI test pinning the registration.

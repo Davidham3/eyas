@@ -72,7 +72,7 @@ myst_html_meta = {
         "Eyas is a performance-first automatic prompt optimization (APO) framework "
         "for multimodal models: eight optimizers on one strategy contract "
         "(APE, OPRO, EvoPrompt, ProTeGi, SPO, hill climbing), backend-agnostic "
-        "(in-process vLLM or any OpenAI-compatible endpoint), per-run cost "
+        "(a supervised local vLLM serve or any OpenAI-compatible endpoint), per-run cost "
         "accounting and a public 1008-run benchmark scoreboard."
     ),
     "keywords": (

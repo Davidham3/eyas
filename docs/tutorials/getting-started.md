@@ -17,12 +17,12 @@ uv pip install "eyas[api,prepare]"   # the story path: HTTP client + dataset pre
 ```
 
 The story on this page talks to an OpenAI-compatible endpoint and builds its data with
-`uv run eyas prepare`, so it needs both extras. Extras compose; to instead serve the model
-in-process:
+`uv run eyas prepare`, so it needs both extras. Extras compose; to instead run the model
+on your own GPU (a supervised local `vllm serve`):
 
 | Install | What you get | Notes |
 | --- | --- | --- |
-| `uv pip install "eyas[vllm]"` | In-process vLLM engine | Recommended default; brings its own torch/transformers |
+| `uv pip install "eyas[vllm]"` | Managed local `vllm serve` + HTTP client | Recommended default for own-GPU runs; brings its own torch/transformers into the serve environment |
 | `uv pip install "eyas[api]"` | OpenAI-compatible HTTP client | Lightest option; rendering happens server-side |
 | `uv pip install "eyas[prepare]"` | `eyas prepare` dataset download/convert | Needed once per dataset; heavy reader stack (datasets, pyarrow) |
 

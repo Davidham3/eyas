@@ -68,10 +68,10 @@ your engine must not skip:
   bad request if the batch can continue — encode per-request failure in the
   response (that is what `finish_reason` is for).
 - Route sync calls through the provided `generate()` helper — it uses the
-  framework's process-resident event loop; calling `asyncio.run` yourself will
-  deadlock in-process engines.
-- Bump the activity watchdog (`eyas.backends.vllm` shows the pattern) on every
-  engine interaction if you implement long-blocking calls — a hung GPU job is
+  framework's process-resident event loop; calling `asyncio.run` yourself
+  fights that loop.
+- Bump the activity watchdog (`eyas.backends.supervisor` shows the pattern) on every
+  long-blocking interaction if you implement one — a hung GPU job is
   worse than a dead one, and the watchdog kills anyone who looks like one.
 - Override `close()` if you hold engines/processes/connections — the run calls
   it after the loop so the next run in a sweep does not pay your GC bill

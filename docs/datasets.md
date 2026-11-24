@@ -32,7 +32,7 @@ its clip encoder needs PyAV, so run it as
 
 ## Models
 
-Benchmark configs read `backend.params.model_path` (in-process vLLM) or
+Benchmark configs read `backend.params.model_path` (managed local `vllm serve`) or
 `backend.params.model` (OpenAI-compatible endpoint). Point them at a checkpoint you
 obtained under its own license: Qwen and InternVL weights, for example, are governed by
 their upstream model licenses, not by this repository. No weights are distributed here,

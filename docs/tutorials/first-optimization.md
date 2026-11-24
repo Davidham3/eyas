@@ -56,7 +56,7 @@ Every section is a component resolved through a decorator registry (`uv run eyas
 
 ### `backend` — where requests go
 
-The `openai` backend is a plain HTTP client for any server exposing `/v1/chat/completions`: `base_url` + `api_key_env` are the whole connection (the key itself lives in the environment, never in the config). `max_inflight` is the client-side concurrency window; the optional `backend.sampling` block sets **deployment-level** sampling defaults (temperature, `max_new_tokens`, `thinking`, `seed`). The very same config shape runs the in-process vLLM engine instead: swap the section for `name: vllm` with a `model_path` and nothing else changes ([Inference backends](backends.md)).
+The `openai` backend is a plain HTTP client for any server exposing `/v1/chat/completions`: `base_url` + `api_key_env` are the whole connection (the key itself lives in the environment, never in the config). `max_inflight` is the client-side concurrency window; the optional `backend.sampling` block sets **deployment-level** sampling defaults (temperature, `max_new_tokens`, `thinking`, `seed`). The very same config shape runs a supervised local `vllm serve` instead: swap the section for `name: vllm` with a `model_path` and an explicit `gpu_memory_utilization`, and nothing else changes ([Inference backends](backends.md)).
 
 ### `strategy` — the method
 

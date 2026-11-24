@@ -71,7 +71,7 @@ primary block above is exactly that (`eyas[api,prepare]`):
 
 | Install | What you get | Notes |
 | --- | --- | --- |
-| `uv pip install "eyas[vllm]"` | In-process vLLM engine | Recommended default; brings its own torch/transformers |
+| `uv pip install "eyas[vllm]"` | Managed local `vllm serve` + HTTP client | Recommended default for own-GPU runs; brings its own torch/transformers into the serve environment |
 | `uv pip install "eyas[api]"` | OpenAI-compatible HTTP client | Lightest option; rendering happens server-side |
 | `uv pip install "eyas[prepare]"` | `eyas prepare` dataset download/convert | Needed once per dataset; heavy reader stack (datasets, pyarrow) |
 
@@ -177,8 +177,9 @@ Each run writes a self-contained run directory under `outputs/<run.name>/<timest
 holding
 `result.json` (best prompt, history, cost), `checkpoint.json`, and `status.json` (live phase /
 round / cost). One config, two backend shapes: keep `backend.name: openai` for any
-OpenAI-compatible endpoint (`uv pip install "eyas[api]"`), or switch it to `vllm` for the
-in-process engine (`uv pip install "eyas[vllm]"`, the recommended default); the config's two
+OpenAI-compatible endpoint (`uv pip install "eyas[api]"`), or switch it to `vllm` for a
+supervised local `vllm serve` on your own GPU (`uv pip install "eyas[vllm]"`, the
+recommended default for own-GPU runs); the config's two
 lines `base_url` and `api_key_env` are the whole connection to your model. No endpoint yet?
 The [guided tour](docs/tutorials/guided-tour.md) executes the complete loop on a built-in
 synthetic task: zero downloads, zero keys, zero GPU.

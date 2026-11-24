@@ -92,7 +92,7 @@ Each run directory's `result.json` carries the final test-split score (configs s
 
 Three headline findings from the published study; all numbers and caveats are in the design note:
 
-- **Backends agree.** The in-process vLLM engine and an OpenAI-compatible endpoint produce identical scores for identical weights, templates and scoring: the raw pets/sroie cells are bit-identical across both arms and the widest cell (cub cot, 3.6pp) sits inside the binomial sampling range (E1, design note §4).
+- **Backends agree.** The vLLM arm (measured in-process under 0.1.0; since 0.2.0 the same arm runs as a supervised `vllm serve` over the identical OpenAI-compatible transport) and an OpenAI-compatible endpoint produce identical scores for identical weights, templates and scoring: the raw pets/sroie cells are bit-identical across both arms and the widest cell (cub cot, 3.6pp) sits inside the binomial sampling range (E1, design note §4).
 - **Strategies diverge by task shape.** No method dominates everywhere, which is why the framework makes them swappable. Structured extraction rewards hill climbing (+8.0pp on sroie, with cot close behind at a tenth of the requests); on nearly-saturated pets there is nothing to gain: the seed prompt wins on every seed and every optimizer is net-negative; on cub only evoprompt clears noise (+2.6pp); and on judgeless textvqa prompts buy answer-format gains (opro +8.7pp) while the CoT invitation collapses the first-line answer contract (−42.8pp).
 - **Costs vary orders of magnitude**, from single-pass baselines to heavy multi-round optimizers. The scoreboard pairs every score with its price; a method that wins 1 point for 5x requests is a trade.
 
