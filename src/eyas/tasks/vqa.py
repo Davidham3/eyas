@@ -93,6 +93,7 @@ class VqaTask(Task):
         return list(self._split_cache[split])
 
     def build_request(self, prompt: str, sample: Sample, variant: Variant) -> ChatRequest:
+        self._refuse_unrendered_demos()
         instruction = prompt
         for marker in _IMAGE_MARKERS:
             instruction = instruction.replace(marker, "")

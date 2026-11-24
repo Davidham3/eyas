@@ -72,6 +72,14 @@ class Task(ABC):
         """Media a few-shot demo may attach for this sample (few-shot induction)."""
         return ()
 
+    def _refuse_unrendered_demos(self) -> None:
+        """Tasks without a demo render contract refuse shots loudly instead
+        of silently dropping them (declared zero still passes)."""
+        if self.demos is not None and self.demos.n_shots > 0:
+            raise RuntimeError(
+                f"task {self.name!r} does not render demos yet (declare demos n_shots: 0)"
+            )
+
     def prepare_demos(self, seed: int, exclude_ids: frozenset[str]) -> None:
         """Draw the demo block at assembly: pool = source split minus every
         scored sample id. Same seed + same exclusion -> same sequence."""

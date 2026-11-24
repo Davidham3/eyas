@@ -113,6 +113,7 @@ class MathQaTask(Task):
         return list(self._split_cache[split])
 
     def build_request(self, prompt: str, sample: Sample, variant: Variant) -> ChatRequest:
+        self._refuse_unrendered_demos()
         question = str(sample.inputs["question"])
         if self._raw_template:
             text = self._render_raw_template(prompt, question)

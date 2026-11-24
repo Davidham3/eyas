@@ -133,6 +133,7 @@ class MixedMcqTask(McqTask):
         )
 
     def build_request(self, prompt: str, sample: Sample, variant: Variant) -> ChatRequest:
+        self._refuse_unrendered_demos()
         choices = list(_require_input(sample, "choices"))
         choices_str = ", ".join(f"'{c}'" for c in choices)
         if self._raw_template:

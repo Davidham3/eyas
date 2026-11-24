@@ -26,9 +26,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from eyas.backends.base import Part, TextPart, VideoPart
+from eyas.backends.base import ChatRequest, Part, TextPart, VideoPart
 from eyas.registry import register_task
-from eyas.tasks.base import Sample
+from eyas.tasks.base import Sample, Variant
 from eyas.tasks.datasets import load_video_mcq_samples
 from eyas.tasks.mcq import McqTask, _require_input, gen_scorer_prompt
 
@@ -84,6 +84,12 @@ class VideoMcqTask(McqTask):
             media_key=media_key,
             loader=loader,
         )
+
+    def build_request(self, prompt: str, sample: Sample, variant: Variant) -> ChatRequest:
+        # clip demos are out of budget (see demo_media_parts); refuse rather
+        # than inherit mcq's text-only demo render
+        self._refuse_unrendered_demos()
+        return super().build_request(prompt, sample, variant)
 
     def _media_part(self, sample: Sample) -> Part:
         """The sample's clip as a VideoPart (the base hook would build an

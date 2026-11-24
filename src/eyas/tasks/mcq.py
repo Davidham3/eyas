@@ -62,6 +62,7 @@ from eyas.backends.base import (
     user_message,
 )
 from eyas.core.objective import Objective
+from eyas.engine.genio import render_sample_reference
 from eyas.registry import register_task
 from eyas.tasks.base import Prediction, Sample, Task, Variant
 from eyas.tasks.datasets import load_mcq_samples
@@ -409,6 +410,7 @@ class McqTask(Task):
         else:
             text = self._render_classify_text(prompt, sample, choices, choices_str)
             parts = [media, TextPart(text)]
+        parts = self._demo_parts() + parts
         messages = [user_message(*parts)]
         if self._assistant_prefix is not None:
             messages.append(assistant_message(self._assistant_prefix))
@@ -427,6 +429,25 @@ class McqTask(Task):
         """A few-shot demo carries the same single media part as evaluation
         (subclasses override for other media, e.g. video demos carry none)."""
         return [self._media_part(sample)]
+
+    def _demo_parts(self) -> list[Part]:
+        """The declared demo block: per demo its media parts then the format
+        text ({input} = question + choices line, {answer} = shared reference
+        convention). Empty when no demos were drawn — zero-shot requests stay
+        byte-identical."""
+        if not self.demo_samples:
+            return []
+        assert self.demos is not None
+        parts: list[Part] = []
+        for demo in self.demo_samples:
+            choices_str = ", ".join(f"'{c}'" for c in _require_input(demo, "choices"))
+            input_text = f"{_require_input(demo, 'question')}\nChoices: [{choices_str}]"
+            text = self.demos.format.format(
+                input=input_text, answer=render_sample_reference(demo.references)
+            )
+            parts.extend(self.demo_media_parts(demo))
+            parts.append(TextPart(text))
+        return parts
 
     def _render_raw_template(
         self, prompt: str, sample: Sample, choices_str: str, media_part: Part

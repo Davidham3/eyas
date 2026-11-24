@@ -534,6 +534,7 @@ class KieTask(Task):
         return list(self._split_cache[split])
 
     def build_request(self, prompt: str, sample: Sample, variant: Variant) -> ChatRequest:
+        self._refuse_unrendered_demos()
         instruction = prompt.replace("<image>", "")
         fields: Sequence[str] = sample.inputs.get("fields") or ()
         spec = json.dumps([{f: _SPEC_PLACEHOLDER for f in fields}], ensure_ascii=False)
