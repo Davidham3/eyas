@@ -76,6 +76,13 @@ class OptimizerState(ABC):    # A6: typed, serializable = checkpoint. One subcla
     def from_json(cls, data: dict[str, Any]) -> "OptimizerState": ...
 ```
 
+The Task abstraction also carries a declared demos face: `task.params.demos`
+is required at the config boundary (`n_shots: 0` is the declared zero-shot),
+assembly injects a seeded, leak-free draw (`prepare_demos`), and the task's
+`build_request` may render it — `mcq` does, the other shipped tasks refuse
+shots explicitly. The demos identity rides the record-store namespace, never
+`prompt_id` (the pure prompt-text hash above).
+
 ## 3. Capability declaration and assembly-time validation (capability negotiation)
 
 Every strategy carries a declarative `CapSpec`; `capability.validate_assembly`

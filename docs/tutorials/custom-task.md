@@ -165,6 +165,49 @@ Registration routes, from least to most invasive:
 2. `entry_points` group `eyas.plugins`, for packaged plugins; modules listed there are imported on first registry access.
 3. An import in `src/eyas/builtin.py`, only for contributions that belong inside the framework itself.
 
+## Few-shot demos
+
+`task.params.demos` is a **required declaration**: assembly refuses a task
+config that omits it. Zero-shot is the declared value `n_shots: 0`, not the
+absence of a declaration.
+
+```yaml
+task:
+  name: mcq
+  params:
+    dataset: pets
+    demos:
+      n_shots: 2                  # demos rendered before each query
+      source: train               # the only accepted source (test/val score)
+      sampling: stratified        # uniform | stratified (label-balanced)
+      order: seeded_shuffle       # seeded by run.seed
+      format: "Input: {input}\nOutput: {answer}"   # both placeholders required
+```
+
+Only `n_shots` must be written; the other fields default to the values shown.
+
+The rules assembly enforces:
+
+- **Leak-free at the sample-id level.** The demo pool is the source split
+  minus every sample the run scores (`run.eval_split` and
+  `run.final_eval.split`). If fewer than `n_shots` samples remain, assembly
+  fails fast. `eval_split` defaults to `train`, so a run that scores all of
+  train cannot declare shots — use a held-out eval split.
+- **Reproducible draw.** Same `run.seed` + same exclusions give the same demo
+  sequence.
+- **Cache identity.** The record-store namespace carries a digest of the
+  declaration plus the drawn demo ids, so the same prompt text with different
+  demos never shares cached outcomes. `prompt_id` stays a pure prompt-text
+  hash; zero-shot runs keep the legacy namespace.
+
+Rendering is a per-task contract: `mcq` renders each demo as its media part
+plus the format text, before the query. The other built-ins (`math_qa`,
+`vqa`, `kie`, `video_mcq`, `mixed_mcq`) do not render demos yet — declaring
+`n_shots > 0` on them fails fast instead of silently dropping the shots. A
+custom task renders demos by consuming `self.demo_samples` in
+`build_request` (assembly injects the draw); until it does, declare
+`n_shots: 0`.
+
 ## Test it
 
 The framework's testing pillar: **every component must work end-to-end against the framework's scripted in-repo test backend, zero GPU**, the same fixture the `tests/` suite drives every shipped task and strategy through. A minimal contract test for the task:
