@@ -28,7 +28,9 @@ plugins: [examples.plugin_backend.echo_backend]
 
 task:
   name: demo_shapes   # built-in zero-data task: synthesizes solid-color square PNGs
-  params: {}
+  params:
+    demos:
+      n_shots: 0
 
 protocol:
   name: identity

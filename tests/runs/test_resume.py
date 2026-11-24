@@ -924,7 +924,7 @@ class _ResumeToyMCQ(ToyMCQ):
 def _ape_runtime_cfg() -> dict[str, Any]:
     return {
         "run": {"name": "ape_artifact_resume", "seed": 42},
-        "task": {"name": "toy_resume_mcq"},
+        "task": {"name": "toy_resume_mcq", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {"name": "mock", "params": {"responder": _toy_responder(_gen_mock)}},
         "eval_model": {"name": "absolute"},

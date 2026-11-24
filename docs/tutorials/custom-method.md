@@ -152,7 +152,9 @@ run:
 
 task:
   name: demo_shapes
-  params: {}
+  params:
+    demos:
+      n_shots: 0
 
 protocol:
   name: identity

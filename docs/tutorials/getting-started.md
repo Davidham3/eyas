@@ -64,6 +64,8 @@ task:
   params:
     data_dir: datasets/quickstart/textvqa/data
     images_dir: datasets/quickstart/textvqa/images
+    demos:
+      n_shots: 0
 
 backend:
   name: openai

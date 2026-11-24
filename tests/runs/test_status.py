@@ -268,7 +268,7 @@ class ToyStatus(Task):
 def _cfg(name: str = "toy_status_run") -> dict[str, Any]:
     return {
         "run": {"name": name, "seed": 0, "max_steps": 8},
-        "task": {"name": "toy_status"},
+        "task": {"name": "toy_status", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {"name": "mock", "params": {"responses": ["cat", "dog"], "cycle": True}},
         "eval_model": {"name": "absolute"},

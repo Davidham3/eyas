@@ -135,7 +135,7 @@ class _RoutingProbe(Strategy):
 def _cfg(tag: str, routing: dict[str, str]) -> dict[str, object]:
     return {
         "run": {"name": "routing_proof", "seed": 0},
-        "task": {"name": "toy_routing"},
+        "task": {"name": "toy_routing", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {
             "name": "_proof_capture",

@@ -122,7 +122,7 @@ class _FiveTierProbe(Strategy):
 def _cfg(tag: str, routing: dict[str, str]) -> dict[str, object]:
     return {
         "run": {"name": "routing_contract", "seed": 0},
-        "task": {"name": "toy_routing_contract"},
+        "task": {"name": "toy_routing_contract", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {
             "name": "_routing_capture",

@@ -91,7 +91,9 @@ run:
 
 task:
   name: demo_shapes   # built-in zero-data task: generates solid-color square PNGs
-  params: {}
+  params:
+    demos:
+      n_shots: 0
 
 protocol:
   name: identity
@@ -140,6 +142,8 @@ task:
   params:
     data_dir: datasets/quickstart/textvqa/data
     images_dir: datasets/quickstart/textvqa/images
+    demos:
+      n_shots: 0
 
 backend:
   name: openai

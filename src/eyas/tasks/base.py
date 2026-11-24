@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 
 from eyas.backends.base import ChatRequest, ChatResponse, Part
 from eyas.core.objective import Objective
+from eyas.tasks.demos import DemoSpec
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,9 @@ class Task(ABC):
     objectives: ClassVar[tuple[Objective, ...]] = ()
     # Not a ClassVar: tasks may override it per instance via constructor args (e.g. a per-instance category template)
     default_prompt: str = "Answer the question about the image."
+    # Injected by config assembly (_build_task); direct construction may leave
+    # it None (no demos declaration, no demo block).
+    demos: DemoSpec | None = None
 
     @abstractmethod
     def load_split(self, split: str) -> Sequence[Sample]: ...

@@ -125,7 +125,7 @@ class ToyFinalEval(Task):
 def toy_final_eval_cfg(**run_extra: object) -> dict[str, object]:
     return {
         "run": {"name": "toy_final_eval_run", "seed": 0, **run_extra},
-        "task": {"name": "toy_final_eval"},
+        "task": {"name": "toy_final_eval", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {"name": "mock", "params": {"responses": ["cat"], "cycle": True}},
         "eval_model": {"name": "absolute"},

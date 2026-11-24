@@ -45,6 +45,9 @@
     "name": "vqa",
     "params": {
       "data_dir": "datasets/quickstart/textvqa/data",
+      "demos": {
+        "n_shots": 0
+      },
       "images_dir": "datasets/quickstart/textvqa/images"
     }
   }

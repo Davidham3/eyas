@@ -36,7 +36,9 @@ run:
 
 task:
   name: demo_shapes   # built-in zero-data task: auto-generates solid-color square PNGs
-  params: {}
+  params:
+    demos:
+      n_shots: 0
 
 protocol:
   name: identity
@@ -227,7 +229,9 @@ run:
 
 task:
   name: demo_shapes   # built-in zero-data task: auto-generates solid-color square PNGs
-  params: {}
+  params:
+    demos:
+      n_shots: 0
 
 protocol:
   name: identity

@@ -170,7 +170,7 @@ class _SectionRewriteProbe(Strategy):
 def _cfg(cache_path: object) -> dict[str, object]:
     return {
         "run": {"name": "section_flow", "seed": 0, "cache_dir": str(cache_path)},
-        "task": {"name": "toy_section_flow"},
+        "task": {"name": "toy_section_flow", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {"name": "mock", "params": {"responses": ["cat"], "cycle": True}},
         "eval_model": {"name": "absolute"},

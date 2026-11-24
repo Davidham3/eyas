@@ -30,6 +30,7 @@ from eyas.engine.strategy import OptimizerLoop, RunResult, build_run_context
 from eyas.logging import get_logger, resolve_log_level
 from eyas.logging import setup as setup_logging
 from eyas.runtime.config import load_plugins
+from eyas.tasks.demos import parse_demos
 
 __all__ = [
     "build_context_from_config",
@@ -214,7 +215,16 @@ def _build_backends(
 
 
 def _build_task(cfg: dict[str, Any]) -> Any:
-    return base_registry.get("task", cfg["name"])(**cfg.get("params", {}))
+    params = dict(cfg.get("params", {}))
+    if "demos" not in params:
+        raise ValueError(
+            f"task {cfg['name']!r}: task.params.demos is required "
+            "(declare n_shots: 0 for zero-shot; omission is refused)"
+        )
+    spec = parse_demos(params.pop("demos"))
+    task = base_registry.get("task", cfg["name"])(**params)
+    task.demos = spec
+    return task
 
 
 def _build_eval_model(cfg: dict[str, Any], task: Any) -> Any:

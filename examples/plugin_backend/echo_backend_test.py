@@ -121,7 +121,10 @@ def test_demo_config_runs_end_to_end_through_the_real_entry(tmp_path):
     config = {
         "plugins": ["examples.plugin_backend.echo_backend"],
         "run": {"name": "plugin_echo_demo", "seed": 42},
-        "task": {"name": "demo_shapes", "params": {"image_dir": str(tmp_path / "imgs")}},
+        "task": {
+            "name": "demo_shapes",
+            "params": {"image_dir": str(tmp_path / "imgs"), "demos": {"n_shots": 0}},
+        },
         "protocol": {"name": "identity"},
         "backend": {"name": "echo_demo", "params": {}},
         "eval_model": {"name": "absolute"},

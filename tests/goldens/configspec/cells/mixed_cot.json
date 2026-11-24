@@ -53,7 +53,10 @@
     "name": "mixed_mcq",
     "params": {
       "assistant_prefix": "Let's think step by step.",
-      "data_dir": "datasets/bench/mixed/data"
+      "data_dir": "datasets/bench/mixed/data",
+      "demos": {
+        "n_shots": 0
+      }
     }
   }
 }

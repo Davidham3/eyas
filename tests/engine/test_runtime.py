@@ -51,7 +51,7 @@ class ToyIT(Task):
 def _cfg() -> dict[str, object]:
     return {
         "run": {"name": "toy_it_run", "seed": 0},
-        "task": {"name": "toy_it"},
+        "task": {"name": "toy_it", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {"name": "mock", "params": {"responses": ["cat"], "cycle": True}},
         "eval_model": {"name": "absolute"},

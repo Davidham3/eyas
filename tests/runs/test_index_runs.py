@@ -60,7 +60,10 @@ def _make_run_dir(root: Path, name: str, *, with_curve: bool) -> Path:
         json.dumps(
             {
                 "run": {"name": name, "seed": 42, "trace": True},
-                "task": {"name": "mcq", "params": {"data_dir": "datasets/demo/foo/data"}},
+                "task": {
+                    "name": "mcq",
+                    "params": {"data_dir": "datasets/demo/foo/data", "demos": {"n_shots": 0}},
+                },
                 "backend": {"name": "vllm", "params": {"model_path": "/models/Qwen3.5-2B"}},
                 "strategy": {"name": "hill_climb", "params": {"rounds": 3}},
                 "budget": {"name": "flat", "params": {}},

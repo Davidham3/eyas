@@ -324,7 +324,7 @@ def test_progress_line_reaches_the_sink_and_survives_resume(
     after its second round instead of stopping on a lowered ceiling."""
     cfg: dict[str, Any] = {
         "run": {"name": "t5_resume", "seed": 0, "max_steps": 4},
-        "task": {"name": "toy_echo"},
+        "task": {"name": "toy_echo", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {"name": "mock", "params": {"responses": ["cat", "dog"], "cycle": True}},
         "eval_model": {"name": "absolute"},

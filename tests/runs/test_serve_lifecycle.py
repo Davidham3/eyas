@@ -73,7 +73,7 @@ def _managed_cfg(
 ) -> dict[str, object]:
     return {
         "run": {"name": name, "seed": 0},
-        "task": {"name": "toy_serve_lc"},
+        "task": {"name": "toy_serve_lc", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {
             "name": "vllm-managed",
@@ -164,7 +164,7 @@ def test_sweep_reused_spec_is_not_double_counted_in_budget(tmp_path, fake_serves
 def test_sweep_mid_failure_stops_all_serves(tmp_path, fake_serves):
     spawn, _ = fake_serves
     bad = _managed_cfg("bad")
-    bad["task"] = {"name": "no_such_task"}
+    bad["task"] = {"name": "no_such_task", "params": {"demos": {"n_shots": 0}}}
     with pytest.raises(KeyError, match="no_such_task"):
         run_sweep([_managed_cfg("a"), bad], tmp_path / "sweep", share_backends=True)
     assert len(spawn.calls) == 1

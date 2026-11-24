@@ -66,7 +66,7 @@ class ToyLC(Task):
 def _cfg(**run: object) -> dict[str, object]:
     return {
         "run": {"name": "toy_lc_run", "seed": 0, **run},
-        "task": {"name": "toy_lc"},
+        "task": {"name": "toy_lc", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {"name": "mock", "params": {"responses": ["cat"], "cycle": True}},
         "eval_model": {"name": "absolute"},

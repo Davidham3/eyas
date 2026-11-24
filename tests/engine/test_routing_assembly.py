@@ -64,7 +64,7 @@ def _cfg(
 ) -> dict[str, Any]:
     cfg: dict[str, Any] = {
         "run": {"name": "routing_assembly", "seed": 0},
-        "task": {"name": "toy_routing_assembly"},
+        "task": {"name": "toy_routing_assembly", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": backend or _mock(["cat"]),
         "eval_model": {"name": "absolute"},

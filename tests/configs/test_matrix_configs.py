@@ -27,6 +27,7 @@ import eyas.engine.builtin  # noqa: F401
 from eyas import registry as base_registry
 from eyas.configspec import benchmark_axes_spec, benchmark_cells, load_spec
 from eyas.engine import registry as engine_registry
+from eyas.engine.runtime import _build_task
 from eyas.runtime.matrix import parse_filters
 from eyas.tasks.kie import KieTask
 from eyas.tasks.math_qa import MathQaTask
@@ -93,8 +94,7 @@ def test_matrix_binds_every_cell():
     (mirrors test_configs's shipped-config contract; a binding failure here
     means the sweep would die at assembly on the GPU node, not at startup here)."""
     for _, cfg in _CELLS:
-        task_cls = base_registry.get("task", cfg["task"]["name"])
-        task_cls(**(cfg["task"].get("params") or {}))  # construction is lazy, no data touched
+        _build_task(cfg["task"])  # construction is lazy, no data touched
         if cfg.get("judge"):
             base_registry.get("judge", cfg["judge"]["name"])(**(cfg["judge"].get("params") or {}))
         base_registry.get("protocol", cfg.get("protocol", {}).get("name", "identity"))()

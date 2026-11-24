@@ -41,6 +41,11 @@ _ROOT = Path(__file__).resolve().parents[2]
 
 def _bind(section: dict, group: str) -> tuple[type, object]:
     """Resolve a {name, params} section in the registry and construct it."""
+    if group == "task":
+        from eyas.engine.runtime import _build_task
+
+        task = _build_task(section)
+        return type(task), task
     cls = base_registry.get(group, section["name"])
     return cls, cls(**(section.get("params") or {}))
 

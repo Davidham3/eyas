@@ -59,6 +59,9 @@
     "params": {
       "data_dir": "datasets/quickstart/pets/data",
       "dataset": "pets",
+      "demos": {
+        "n_shots": 0
+      },
       "images_dir": "datasets/quickstart/pets/images",
       "train_per_group": 0
     }

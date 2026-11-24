@@ -129,6 +129,8 @@ task:
   name: polarity
   params:
     data_dir: datasets/polarity
+    demos:
+      n_shots: 0
 
 protocol:
   name: identity

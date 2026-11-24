@@ -14,7 +14,9 @@ run:
 
 task:
   name: demo_vqa   # built-in zero-data task: auto-generates the deterministic shape corpus
-  params: {}
+  params:
+    demos:
+      n_shots: 0
 
 protocol:
   name: identity   # variants are meaningless for VQA (no choice order exists)

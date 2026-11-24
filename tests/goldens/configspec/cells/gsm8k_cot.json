@@ -46,7 +46,10 @@
     "name": "math_qa",
     "params": {
       "assistant_prefix": "Let's think step by step.",
-      "data_dir": "datasets/quickstart/gsm8k/data"
+      "data_dir": "datasets/quickstart/gsm8k/data",
+      "demos": {
+        "n_shots": 0
+      }
     }
   }
 }

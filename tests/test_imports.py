@@ -69,7 +69,7 @@ class ToyDepSplit(Task):
 
 cfg = {
     "run": {"name": "depsplit", "seed": 0},
-    "task": {"name": "toy_depsplit"},
+    "task": {"name": "toy_depsplit", "params": {"demos": {"n_shots": 0}}},
     "protocol": {"name": "identity"},
     "backend": {"name": "mock", "params": {"responses": ["cat"], "cycle": True}},
     "eval_model": {"name": "absolute"},

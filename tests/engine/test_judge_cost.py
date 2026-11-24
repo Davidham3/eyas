@@ -150,7 +150,7 @@ def test_run_totals_and_report_carry_judge_channel(tmp_path):
 
     cfg = {
         "run": {"name": "judge_cost_run", "seed": 0},
-        "task": {"name": "cost_toy_mcq"},
+        "task": {"name": "cost_toy_mcq", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {
             "name": "mock",

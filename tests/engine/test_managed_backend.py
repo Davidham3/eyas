@@ -78,7 +78,7 @@ class FakeSupervisor:
 def _cfg(params: dict[str, object]) -> dict[str, object]:
     return {
         "run": {"name": "managed_run", "seed": 0},
-        "task": {"name": "toy_managed"},
+        "task": {"name": "toy_managed", "params": {"demos": {"n_shots": 0}}},
         "protocol": {"name": "identity"},
         "backend": {"name": "vllm-managed", "params": params},
         "eval_model": {"name": "absolute"},
