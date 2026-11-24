@@ -55,9 +55,11 @@ _log = get_logger(__name__)
 # Record-store schema version. The key is split-qualified (prompt, sample, split)
 # so a train-split record can never satisfy a test-split lookup, and the
 # prediction column is type-tagged ("s:" str / "j:" JSON / NULL for None) so a
-# free-text answer that merely looks like JSON round-trips as a str. Stores
-# from an older schema are refused at open — no silent compat read.
-SCHEMA_VERSION = 3
+# free-text answer that merely looks like JSON round-trips as a str. Schema 4
+# adds the role provenance column (which backend role served the observation;
+# eval is always exec). Stores from an older schema are refused at open — no
+# silent compat read.
+SCHEMA_VERSION = 4
 
 
 def _usage_pair(usage: Mapping[str, Any] | None) -> tuple[int, int]:
@@ -135,12 +137,14 @@ class SqliteRecordStore:
     metric) and is backfilled on cache hits too, so methods like protegi's
     gradient read per-sample errors directly.
 
-    Schema stamp 3 (``meta.schema=3``): the outcomes key is split-qualified —
+    Schema stamp 4 (``meta.schema=4``): the outcomes key is split-qualified —
     ``PRIMARY KEY (namespace, prompt_id, sample_id, split)`` — so a record
     stored under one split can never satisfy a lookup under another — and the
     prediction column is type-tagged (``s:`` str / ``j:`` JSON / NULL), so a
     str answer that looks like JSON is never silently decoded into dict/list
-    (resume byte-fidelity). The version is stamped at open; a store without
+    (resume byte-fidelity). The ``role`` column records which backend role
+    served the observation (provenance only — never part of the key; eval is
+    always exec). The version is stamped at open; a store without
     that stamp (or stamped with an older version) is refused with an explicit
     RuntimeError — the framework decision is fail fast, no silent compat read.
     A brand-new database (no tables at all) initializes cleanly.
@@ -167,12 +171,12 @@ class SqliteRecordStore:
         self._validate_or_init_schema(target)
 
     def _validate_or_init_schema(self, target: str) -> None:
-        """Version-gate the store at open (schema 3 is the only readable shape):
-        no tables → initialize it and stamp it; a stamp other than 3, or an outcomes
+        """Version-gate the store at open (schema 4 is the only readable shape):
+        no tables → initialize it and stamp it; a stamp other than 4, or an outcomes
         table missing its split column → fail fast. There is deliberately no
-        migration path: older rows carry untagged predictions (and the oldest
-        key was not split-qualified), so they are not trustworthy under the new
-        semantics."""
+        migration path: older rows lack the role provenance column (and the
+        oldest keys were not split-qualified), so they are not trustworthy
+        under the new semantics."""
         tables = {
             row[0]
             for row in self._conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -184,6 +188,7 @@ class SqliteRecordStore:
                 "namespace TEXT NOT NULL, prompt_id TEXT NOT NULL, sample_id TEXT NOT NULL,"
                 " split TEXT NOT NULL DEFAULT '',"
                 " prediction TEXT, correct INTEGER, scores_json TEXT NOT NULL, error TEXT,"
+                " role TEXT NOT NULL DEFAULT 'exec',"
                 " PRIMARY KEY (namespace, prompt_id, sample_id, split))"
             )
             self._conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
@@ -206,8 +211,8 @@ class SqliteRecordStore:
                 f"record store schema version mismatch at {target}: "
                 f"found {stamped_version if stamped_version is not None else 'none (unversioned)'},"
                 f" expected {SCHEMA_VERSION}. The run dir predates the current record"
-                " schema (split-qualified keys, type-tagged predictions); re-run the"
-                " experiment (no compat read)."
+                " schema (split-qualified keys, type-tagged predictions, role"
+                " provenance column); re-run the experiment (no compat read)."
             )
         if "outcomes" not in tables:
             raise RuntimeError(
@@ -243,10 +248,12 @@ class SqliteRecordStore:
             error=error,
         )
 
-    def put(self, outcome: SampleOutcome, prompt_id: str, split: str) -> None:
+    def put(
+        self, outcome: SampleOutcome, prompt_id: str, split: str, *, role: str = "exec"
+    ) -> None:
         correct = None if outcome.correct is None else int(outcome.correct)
         self._conn.execute(
-            "INSERT OR REPLACE INTO outcomes VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO outcomes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 self.namespace,
                 prompt_id,
@@ -256,6 +263,7 @@ class SqliteRecordStore:
                 correct,
                 json.dumps(dict(outcome.scores), ensure_ascii=False),
                 outcome.error,
+                role,
             ),
         )
         self._conn.commit()

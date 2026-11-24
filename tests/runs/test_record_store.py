@@ -1,8 +1,8 @@
-"""Split-qualified record store (schema stamp 3) contract tests.
+"""Split-qualified record store (schema stamp 4) contract tests.
 
 The record-store key is ``(prompt_id, sample_id, split)``: a train-split
 outcome must never satisfy a test-split lookup (cache poisoning across
-splits). Stores are version-stamped at open (``meta.schema=3``); a store
+splits). Stores are version-stamped at open (``meta.schema=4``); a store
 predating the current schema fails fast with an explicit schema/version-
 mismatch message. No silent compat read.
 
@@ -266,3 +266,52 @@ def test_evaluator_roundtrip_two_splits(tmp_path):
     train_again = run_sync(evaluator.aevaluate([prompt], plan, "train", 2))
     assert train_again[0].scores["accuracy"] == 1.0
     assert (store.hits, store.misses) == (2, 4)
+
+
+def test_schema3_store_refused(tmp_path):
+    """Schema 3 (split-qualified, type-tagged, but no role column) is refused
+    at open under schema 4 — the role provenance column is the bump's reason;
+    no silent migration."""
+    older = tmp_path / "schema3.sqlite"
+    conn = sqlite3.connect(older)
+    conn.execute(
+        "CREATE TABLE outcomes ("
+        "namespace TEXT NOT NULL, prompt_id TEXT NOT NULL, sample_id TEXT NOT NULL,"
+        " split TEXT NOT NULL DEFAULT '',"
+        " prediction TEXT, correct INTEGER, scores_json TEXT NOT NULL, error TEXT,"
+        " PRIMARY KEY (namespace, prompt_id, sample_id, split))"
+    )
+    conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    conn.execute("INSERT INTO meta (key, value) VALUES ('schema', '3')")
+    conn.commit()
+    conn.close()
+    with pytest.raises(RuntimeError, match="4"):
+        SqliteRecordStore(path=older)
+
+
+def test_role_column_roundtrip(tmp_path):
+    path = tmp_path / "role.sqlite"
+    store = SqliteRecordStore(path=path)
+    store.put(SampleOutcome("q1", "cat", {"accuracy": 1.0}), "p1", "train")
+    store.put(SampleOutcome("q2", "dog", {"accuracy": 0.0}), "p1", "train", role="opt")
+    store.close()
+    conn = sqlite3.connect(path)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(outcomes)")}
+    assert "role" in cols
+    rows = dict(conn.execute("SELECT sample_id, role FROM outcomes ORDER BY sample_id").fetchall())
+    conn.close()
+    assert rows == {"q1": "exec", "q2": "opt"}  # default exec; explicit role stored
+    # role is provenance, not key: get is unchanged and role-blind
+    reopened = SqliteRecordStore(path=path)
+    assert reopened.get("p1", "q2", "train").prediction == "dog"
+    reopened.close()
+
+
+def test_fresh_store_stamped_4(tmp_path):
+    path = tmp_path / "fresh4.sqlite"
+    store = SqliteRecordStore(path=path)
+    store.close()
+    conn = sqlite3.connect(path)
+    schema = conn.execute("SELECT value FROM meta WHERE key='schema'").fetchone()[0]
+    conn.close()
+    assert schema == "4"

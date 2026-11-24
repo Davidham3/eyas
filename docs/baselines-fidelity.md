@@ -59,12 +59,14 @@ Decisions that apply across methods:
   pass yields its single candidate. The 500-char cap lives in
   `clean_instruction` (and therefore in `lines`) and is registered as a
   deviation there (D6).
-- **Split-qualified, type-tagged record store (schema stamp 3).** Outcome rows
+- **Split-qualified, type-tagged record store (schema stamp 4).** Outcome rows
   are keyed by `(namespace, prompt_id, sample_id, split)` (the store's
   namespace plus the prompt's content hash), and the prediction column is
   type-tagged (`s:` str / `j:` JSON / NULL for None), so a free-text answer
   that merely looks like JSON round-trips as a str (resume byte-fidelity); a
-  store written under a different schema is refused at
+  `role` provenance column records which backend role served the observation
+  (never part of the key; eval is always exec). A store written under a
+  different schema is refused at
   open with an explicit version-mismatch error (silent record-miss replay would
   hide the mismatch). Such stores are deliberately **not** resume-compatible and
   there is no migration tool; starting a fresh run dir is the supported path.
