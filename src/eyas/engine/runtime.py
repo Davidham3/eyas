@@ -309,7 +309,26 @@ def build_context_from_config(
         for name, params in (cfg.get("sampling_profiles") or {}).items()
     }
     store_path = run_cfg.get("cache_dir")
-    store = SqliteRecordStore(path=Path(store_path)) if store_path else None
+    store = None
+    if store_path:
+        # Cache identity: prompt_id hashes only the prompt text, so the demos
+        # identity rides the namespace instead. Zero-shot keeps "default"
+        # (its requests are byte-identical; existing caches stay valid).
+        namespace = "default"
+        if task.demos is not None and task.demos.n_shots > 0:
+            identity = {
+                "n_shots": task.demos.n_shots,
+                "source": task.demos.source,
+                "sampling": task.demos.sampling,
+                "order": task.demos.order,
+                "format": task.demos.format,
+                "demo_ids": [s.id for s in task.demo_samples],
+            }
+            digest = hashlib.sha256(
+                json.dumps(identity, sort_keys=True).encode("utf-8")
+            ).hexdigest()[:12]
+            namespace = f"demos:{digest}"
+        store = SqliteRecordStore(path=Path(store_path), namespace=namespace)
 
     return build_run_context(
         strategy_cls,
