@@ -243,6 +243,48 @@ def test_run_plan_shares_one_supervisor_and_stops_it(tmp_path, fake_serves):
     assert spawn.last.terminated
 
 
+def test_child_run_attaches_and_echoes_the_parent_serve(tmp_path, fake_serves, monkeypatch):
+    """Parallel child: with the parent's snapshot in the env, the run launches
+    no serve and its observations carry the parent's row (status as seen)."""
+    import time
+    from dataclasses import asdict
+
+    from eyas.backends.attach import AttachedServe
+    from eyas.backends.supervisor import ServeSpec
+
+    spawn, created = fake_serves
+    cfg = _managed_cfg("child")
+    params = cfg["backend"]["params"]
+    started = time.time() - 42.0
+    serve = AttachedServe(
+        spec_key=ServeSpec(
+            model_path=params["model_path"],
+            gpu_memory_utilization=params["gpu_memory_utilization"],
+        ).key(),
+        base_url="http://127.0.0.1:8401/v1/",
+        served_model="Qwen3.5-2B",
+        model_path=params["model_path"],
+        device=None,
+        gpu_memory_utilization=params["gpu_memory_utilization"],
+        tp_size=1,
+        port=8401,
+        log="/parent/serve/ab12cd34.log",
+        started_at=started,
+    )
+    monkeypatch.setenv("EYAS_ATTACH_SERVES", json.dumps([asdict(serve)]))
+    run_experiment(cfg, output_dir=tmp_path / "child")
+
+    assert created == []  # no supervisor constructed
+    assert spawn.calls == []  # no serve launched
+    rows = _result(tmp_path / "child")["serves"]
+    assert len(rows) == 1
+    assert rows[0]["log"] == "/parent/serve/ab12cd34.log"
+    assert rows[0]["status"] == "running"  # parent's serve, observed not owned
+    assert rows[0]["wall_sec"] >= 42.0
+    status = json.loads((tmp_path / "child" / "status.json").read_text(encoding="utf-8"))
+    assert status["serves"] and status["serves"][0]["port"] == 8401
+
+
 def _routing_cfg(routing: dict[str, str] | None) -> dict[str, object]:
     cfg = _managed_cfg("routing_echo")
     cfg["backend"] = {"name": "mock", "params": {"responses": ["cat"], "cycle": True}}

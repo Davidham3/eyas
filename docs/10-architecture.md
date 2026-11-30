@@ -447,6 +447,19 @@ A dir without `status.json` degrades to checkpoint + result behind the line
 `no status.json (pre-status run or older version)`; a corrupt `status.json`
 stays loud, since the reader propagates the `JSONDecodeError` by contract.
 
+**Batch serving ownership**: a sweep or plan owns ONE `ServeSupervisor` for the
+whole batch (one `vllm serve` per distinct serve spec, torn down in the batch's
+`finally`; a run-owned supervisor dies with its run). `--parallel N` spawns one
+child process per in-flight cell (`python -m eyas.engine.worker <manifest>`);
+the child never launches a serve — it resolves its spec key against the parent's
+snapshot (`EYAS_ATTACH_SERVES`) and points its OpenAI client at that serve.
+Isolation by process covers the log writer, the resident event loop, the sqlite
+record store and the checkpoint writer, so a cell's execution path is identical
+to a sequential run; the parent stops children first, serves second. Every
+observation echoes the serves the run rode: parent-owned rows as before, a
+child's rows as `status="running"` — an observation of the parent's serve, never
+ownership (the child never stops it).
+
 The **terminal** carries progress, the files carry detail: the loop echoes one line
 per completed round at the default INFO level: `round <i>/<max>: <n_requests> reqs
 in <x>s eta≈<y>s`. `i` counts the rounds whose checkpoint persisted (the number

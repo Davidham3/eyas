@@ -158,6 +158,10 @@ the same flag. The data-path overrides are spec'd:
 `task.params.data_dir`/`images_dir` carry the
 published directories, so only the weights path needs a real value at run time.)
 
+`--parallel N` runs up to N cells at once as child processes over that sweep's
+shared serve; the board above and the 0.1.0 tables below were measured with the
+default `--parallel 1`, so keep the flag fixed across any set of runs you compare.
+
 ## 4. Results (q2b / q9b) — 0.2.0 engine
 
 The two headline columns were measured end to end on the 0.2.0 serving path:

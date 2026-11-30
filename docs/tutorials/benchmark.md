@@ -71,6 +71,8 @@ uv run eyas sweep --config configs/generated/pets_raw.yaml \
 
 `sweep` runs configs sequentially (one `--config` per file) and aborts the sweep if any run fails. Each cell gets its own run directory; re-running a cell reuses records only when it re-enters that directory (`--resume`, or a fixed output/cache dir).
 
+A managed sweep can also run several cells at once: `--parallel N` keeps up to N cells in flight as child processes, all riding the one supervised serve the sweep already shares (one weight load per distinct serve spec). Default `1` keeps the sequential path. Parallel cells share the serve's request queue, so the batch composition an engine sees can differ from a sequential run; use it when wall-clock matters more than byte-identical replay, and keep the same setting for every run you intend to compare.
+
 For a large factorial study there is no need to enumerate one file per cell: `--spec` expands the published benchmark spec (facet axes over assembled cells) directly; the published bench study runs exactly this way (`src/eyas/spec/benchmark.yaml`, docs/08 §2-3). It reads the larger `datasets/bench*` directories, built with the recipe in docs/08 §1 (Step 1 above builds the quickstart `datasets/quickstart/` tree):
 
 ```bash

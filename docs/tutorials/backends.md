@@ -184,6 +184,7 @@ All knobs below are read from the process environment; unset means the listed de
 | `EYAS_MAX_INFLIGHT` | unset (config value) | Overrides `backend.params.max_inflight` for the inference backends without editing the config. Must be an integer ≥ 1; invalid values fail fast. |
 | `EYAS_LOG_LEVEL` | `INFO` | Framework log level: `DEBUG` / `INFO` / `WARNING` / `ERROR` (case-insensitive); invalid values fail fast. `DEBUG` opens the phase-breadcrumb inventory (`[loop]`, `[eval]`, `[planner]`, `[prefetch]`, ...). |
 | `EYAS_DATASET_ROOT` (fallback `DATASET_ROOT`) | unset | Root directory for named-dataset path resolution when a task config omits explicit `data_dir` / `images_dir`; `EYAS_DATASET_ROOT` wins over `DATASET_ROOT`. Explicit config paths always win over both. |
+| `EYAS_ATTACH_SERVES` | unset | Internal plumbing, not a user switch: `eyas sweep --parallel N` hands each child cell a JSON snapshot of the batch's serves, so the child attaches by serve spec key instead of launching its own. Set it only if you are reproducing the child side of a parallel sweep by hand; malformed values fail fast. |
 
 One more environment fact, not a user knob: the supervised serve inherits the eyas process environment, so vLLM variables you export reach it — e.g. `VLLM_USE_FLASHINFER_SAMPLER=0` in CUDA < 12.9 containers, where the flashinfer sampler's JIT fails. When `backend.params.device` is set, the supervisor injects `CUDA_VISIBLE_DEVICES` for the serve process.
 
