@@ -11,9 +11,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import shutil
-import subprocess
-import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -128,23 +125,12 @@ def _parse_managed_params(params: dict[str, Any]) -> tuple[Any, dict[str, Any], 
     return spec, params, serve_timeout_sec
 
 
-def _build_managed_backend(
-    cfg: dict[str, Any], supervisor: Any | None, attach: Any | None = None
-) -> Any:
+def _build_managed_backend(cfg: dict[str, Any], supervisor: Any | None) -> Any:
     """``vllm-managed``: a supervised ``vllm serve`` + an OpenAI client pointed
-    at it. The budget is checked BEFORE any process launches. An attach hit
-    (parallel child) rides the parent's serve: no ensure, no budget re-check —
-    the parent preflighted every distinct spec before launching."""
-    from eyas.backends.openai_api import OpenAIBackend
-
-    spec, client_params, _ = _parse_managed_params(cfg.get("params", {}))
-    attached = (attach or {}).get(spec.key())
-    if attached is not None:
-        return OpenAIBackend(
-            base_url=attached.base_url, model=attached.served_model, **client_params
-        )
+    at it. The budget is checked BEFORE any process launches."""
     from eyas.backends.supervisor import check_budget
 
+    spec, client_params, _ = _parse_managed_params(cfg.get("params", {}))
     check_budget([spec])
     if supervisor is None:
         raise RuntimeError(
@@ -152,6 +138,8 @@ def _build_managed_backend(
             " (assemble via run_experiment / build_context_from_config with supervisor=)"
         )
     serve = supervisor.ensure(spec)
+    from eyas.backends.openai_api import OpenAIBackend
+
     return OpenAIBackend(base_url=serve.base_url, model=serve.served_model, **client_params)
 
 
@@ -162,11 +150,9 @@ def _build_managed_backend(
 _MANAGED_NAMES = frozenset({"vllm", "vllm-managed"})
 
 
-def _build_backend(
-    cfg: dict[str, Any], *, supervisor: Any | None = None, attach: Any | None = None
-) -> Any:
+def _build_backend(cfg: dict[str, Any], *, supervisor: Any | None = None) -> Any:
     if cfg["name"] in _MANAGED_NAMES:
-        return _build_managed_backend(cfg, supervisor, attach)
+        return _build_managed_backend(cfg, supervisor)
     backend = base_registry.get("backend", cfg["name"])(**cfg.get("params", {}))
     return backend
 
@@ -202,16 +188,11 @@ def resolve_routing(cfg: dict[str, Any]) -> dict[str, str]:
 
 
 def _build_backends(
-    cfg: dict[str, Any],
-    *,
-    supervisor: Any | None = None,
-    trace_recorder: Any | None = None,
-    attach: Any | None = None,
+    cfg: dict[str, Any], *, supervisor: Any | None = None, trace_recorder: Any | None = None
 ) -> dict[str, Any]:
     """One client per role (exec + backends.*), each wrapped traced→normalized.
-    The per-device budget preflight covers EVERY managed spec this process will
-    launch (distinct specs only — identical specs reuse one serve) and runs
-    before any launch; specs already served by the parent (attach) are exempt."""
+    The per-device budget preflight covers EVERY managed spec (distinct specs
+    only — identical specs reuse one serve) and runs before any launch."""
     from eyas.backends.normalize import NormalizingBackend
     from eyas.backends.supervisor import check_budget
     from eyas.runtime.trace import TracedBackend
@@ -222,12 +203,11 @@ def _build_backends(
         if section.get("name") in _MANAGED_NAMES:
             spec, _, _ = _parse_managed_params(section.get("params", {}))
             managed[spec.key()] = spec
-    pending = [spec for key, spec in managed.items() if not attach or key not in attach]
-    if pending:
-        check_budget(pending)
+    if managed:
+        check_budget(list(managed.values()))
     backends: dict[str, Any] = {}
     for role, section in sections.items():
-        backend = _build_backend(section, supervisor=supervisor, attach=attach)
+        backend = _build_backend(section, supervisor=supervisor)
         if trace_recorder is not None:
             backend = TracedBackend(backend, trace_recorder, role=role)
         backends[role] = NormalizingBackend(backend)
@@ -286,7 +266,6 @@ def build_context_from_config(
     artifacts: Any | None = None,
     run_dir: Path | None = None,
     supervisor: Any | None = None,
-    attach: Any | None = None,
 ) -> Any:
     run_cfg = cfg.get("run", {})
     eval_split = run_cfg.get("eval_split", "train")
@@ -302,13 +281,10 @@ def build_context_from_config(
         from eyas.backends.routing import RoutingBackend
 
         backend = RoutingBackend(
-            _build_backends(
-                cfg, supervisor=supervisor, trace_recorder=trace_recorder, attach=attach
-            ),
-            routing,
+            _build_backends(cfg, supervisor=supervisor, trace_recorder=trace_recorder), routing
         )
     else:
-        backend = _build_backend(cfg["backend"], supervisor=supervisor, attach=attach)
+        backend = _build_backend(cfg["backend"], supervisor=supervisor)
         if trace_recorder is not None:
             from eyas.runtime.trace import TracedBackend
 
@@ -537,20 +513,6 @@ class _RunParts:
     seeds: list[str] = field(default_factory=list)
     supervisor: Any = None
     supervisor_owned: bool = False
-    attached: Any = None  # parent-owned serves this process rides (attach mode)
-
-
-def _serves_table(parts: _RunParts) -> list[dict[str, Any]]:
-    """The serves echo every observation carries: served rows from a
-    run-owned/shared supervisor, else the parent's attach snapshot (child
-    view — status="running", never ownership), else empty."""
-    if parts.supervisor is not None:
-        return parts.supervisor.table()
-    if parts.attached is not None:
-        from eyas.backends.attach import rows
-
-        return rows(parts.attached)
-    return []
 
 
 class _StatusTracker:
@@ -613,7 +575,8 @@ class _StatusTracker:
         self._t = now
         # additive serves summary on every refresh (schema stays v1): an
         # observer can see which supervised serves the run is riding
-        next_state["serves"] = _serves_table(self._parts)
+        sup = self._parts.supervisor
+        next_state["serves"] = sup.table() if sup is not None else []
         # routing echo rides the same additive convention ({} before assembly
         # completes and for single-role runs)
         ctx = self._parts.ctx
@@ -714,12 +677,7 @@ def _assemble_parts(
                     f"(checkpoint digest {digest}, found {reloaded.get(address)!r}) — "
                     f"{run_dir / 'artifacts'} no longer matches the checkpoint"
                 )
-    # Attach mode (parallel child): the parent batch owns the serves and hands
-    # over a spec-key → serve snapshot; this process must never self-launch.
-    from eyas.backends.attach import load_attach
-
-    parts.attached = load_attach()
-    if parts.attached is None and cfg.get("backend", {}).get("name") in _MANAGED_NAMES:
+    if cfg.get("backend", {}).get("name") in _MANAGED_NAMES:
         if supervisor is None:
             from eyas.backends.supervisor import ServeSupervisor
 
@@ -741,7 +699,6 @@ def _assemble_parts(
         artifacts=artifacts,
         run_dir=run_dir,
         supervisor=parts.supervisor,
-        attach=parts.attached,
     )
     # the startup config identity rides into every checkpoint snapshot (the
     # resume guard compares against it); path-only keys are excluded, so the
@@ -787,7 +744,7 @@ def _run_and_finalize(
     # counters are read before the finally chain releases the store/engine.
     result.export(
         run_dir / "result.json",
-        serves=_serves_table(parts),
+        serves=parts.supervisor.table() if parts.supervisor is not None else [],
         routing=parts.ctx.routing,
     )
     (run_dir / "run_config.json").write_text(
@@ -847,12 +804,11 @@ def run_experiment(
     return result
 
 
-def _managed_specs(
-    configs: list[dict[str, Any]],
-) -> tuple[dict[str, Any], float]:
-    """Distinct managed serve specs across a batch (identical specs share one
-    serve) plus the batch's health-gate timeout. Shared by the preflight
-    (budget) and the parallel parent (ensure every serve once)."""
+def _shared_supervisor(configs: list[dict[str, Any]], log_dir: Path) -> Any:
+    """One ServeSupervisor for a whole sharing sweep/plan, or None when no
+    config is managed. Preflight: the DISTINCT specs (identical specs reuse
+    one serve, so they must not be double-counted) must fit the per-device
+    budget together — co-resident serves are refused before any run starts."""
     managed = []
     for cfg in configs:
         sections = [cfg.get("backend", {}), *(cfg.get("backends") or {}).values()]
@@ -861,126 +817,18 @@ def _managed_specs(
             for section in sections
             if section.get("name") in _MANAGED_NAMES
         )
-    parsed = [_parse_managed_params(params) for params in managed]
-    distinct = {spec.key(): spec for spec, _, _ in parsed}
-    return distinct, max((t for _, _, t in parsed), default=1200.0)
-
-
-def _shared_supervisor(configs: list[dict[str, Any]], log_dir: Path) -> Any:
-    """One ServeSupervisor for a whole sharing sweep/plan, or None when no
-    config is managed. Preflight: the DISTINCT specs (identical specs reuse
-    one serve, so they must not be double-counted) must fit the per-device
-    budget together — co-resident serves are refused before any run starts."""
-    distinct, health_timeout = _managed_specs(configs)
-    if not distinct:
+    if not managed:
         return None
     from eyas.backends.supervisor import ServeSupervisor, check_budget
 
+    parsed = [_parse_managed_params(params) for params in managed]
+    distinct = {spec.key(): spec for spec, _, _ in parsed}
     check_budget(list(distinct.values()))
-    return ServeSupervisor(log_dir, health_timeout_sec=health_timeout)
-
-
-def _default_child_spawn(cmd: list[str]) -> Any:
-    return subprocess.Popen(cmd, start_new_session=True)
-
-
-def _stop_children(inflight: list[tuple[dict[str, Any], Path, Any]]) -> None:
-    """Terminate→kill ladder for every live child; the parent's serve teardown
-    runs AFTER this (a child must never be pointed at a dead serve)."""
-    for _, _, proc in inflight:
-        if proc.poll() is None:
-            proc.terminate()
-    for _, _, proc in inflight:
-        try:
-            proc.wait(timeout=10.0)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            try:
-                proc.wait(timeout=10.0)
-            except subprocess.TimeoutExpired:
-                pass
-    inflight.clear()
-
-
-def _run_parallel(
-    entries: list[tuple[dict[str, Any], Path]],
-    supervisor: Any,
-    parallel: int,
-    *,
-    continue_on_error: bool,
-    manifests_dir: Path,
-    spawn: Any,
-) -> dict[str, str | None]:
-    """Run cells as child processes sharing the parent's serves: ensure every
-    distinct serve once (weight load + health gate surface in the parent),
-    snapshot it into each manifest, keep at most ``parallel`` cells in flight.
-    Child isolation covers logging, the resident loop, sqlite and checkpoints;
-    determinism is pinned by the A/B acceptance, not assumed."""
-    for spec in _managed_specs([cfg for cfg, _ in entries])[0].values():
-        supervisor.ensure(spec)
-    attach = supervisor.attach_payload()
-    manifests_dir.mkdir(parents=True, exist_ok=True)
-    log = get_logger(__name__)
-    outcomes: dict[str, str | None] = {}
-    inflight: list[tuple[dict[str, Any], Path, Any]] = []
-    queue = list(enumerate(entries))
-
-    def drain_one() -> tuple[str, str] | None:
-        while True:
-            for slot, (cfg, run_dir, proc) in enumerate(inflight):
-                if proc.poll() is not None:
-                    inflight.pop(slot)
-                    code = proc.returncode
-                    outcomes[str(run_dir)] = None if code == 0 else f"child exit {code}"
-                    if code == 0:
-                        return None
-                    return str(cfg.get("run", {}).get("name", f"entry{slot}")), f"child exit {code}"
-            time.sleep(0.5)
-
-    def note(failure: tuple[str, str] | None) -> None:
-        if failure is None:
-            return
-        name, error = failure
-        if not continue_on_error:
-            raise RuntimeError(f"run {name} failed ({error}); remaining cells aborted")
-        log.error("[plan] run %s failed: %s (plan continues)", name, error)
-
-    try:
-        while queue:
-            index, (cfg, run_dir) = queue.pop(0)
-            manifest = manifests_dir / f"{index:04d}.json"
-            manifest.write_text(
-                json.dumps(
-                    {"config": cfg, "run_dir": str(run_dir), "attach": attach},
-                    ensure_ascii=False,
-                    default=str,
-                ),
-                encoding="utf-8",
-            )
-            inflight.append(
-                (
-                    cfg,
-                    run_dir,
-                    spawn([sys.executable, "-m", "eyas.engine.worker", str(manifest)]),
-                )
-            )
-            if len(inflight) >= parallel:
-                note(drain_one())
-        while inflight:
-            note(drain_one())
-    finally:
-        _stop_children(inflight)
-        shutil.rmtree(manifests_dir, ignore_errors=True)
-    return outcomes
+    return ServeSupervisor(log_dir, health_timeout_sec=max(t for _, _, t in parsed))
 
 
 def run_sweep(
-    configs: list[dict[str, Any]],
-    output_root: str | Path,
-    *,
-    share_backends: bool = False,
-    parallel: int = 1,
-    _spawn: Any = None,
+    configs: list[dict[str, Any]], output_root: str | Path, *, share_backends: bool = False
 ) -> list[Path]:
     """Run multiple configs sequentially into ``output_root/<idx>-<name>/``;
     any failure aborts the whole sweep.
@@ -990,37 +838,13 @@ def run_sweep(
     one weight load per distinct serve spec instead of one per config). Default
     False keeps the fully isolated per-run assembly — including per-run client
     close and per-run serve teardown.
-
-    ``parallel > 1`` (requires ``share_backends``) runs up to N cells as child
-    processes over the same shared serves; the parent ensures each distinct
-    serve once and the children attach by spec key. ``parallel=1`` keeps the
-    in-process loop byte-for-byte."""
-    if parallel < 1:
-        raise ValueError(f"parallel must be >= 1, got {parallel}")
+    """
     output_root = Path(output_root)
     entries: list[tuple[dict[str, Any], Path]] = []
     for index, cfg in enumerate(configs):
         name = str(cfg.get("run", {}).get("name", f"run{index}"))
         entries.append((cfg, output_root / f"{index:02d}-{name}"))
     supervisor = _shared_supervisor(configs, output_root) if share_backends else None
-    if parallel > 1:
-        if supervisor is None:
-            raise ValueError(
-                "parallel > 1 needs one shared supervisor across the sweep"
-                " (pass share_backends=True)"
-            )
-        try:
-            _run_parallel(
-                entries,
-                supervisor,
-                parallel,
-                continue_on_error=False,
-                manifests_dir=output_root / ".parallel",
-                spawn=_spawn or _default_child_spawn,
-            )
-        finally:
-            supervisor.stop_all()
-        return [run_dir for _, run_dir in entries]
     run_dirs: list[Path] = []
     try:
         for cfg, run_dir in entries:
@@ -1034,14 +858,10 @@ def run_sweep(
 
 
 def run_plan(
-    entries: list[tuple[dict[str, Any], Path]],
-    *,
-    continue_on_error: bool = True,
-    parallel: int = 1,
-    _spawn: Any = None,
+    entries: list[tuple[dict[str, Any], Path]], *, continue_on_error: bool = True
 ) -> dict[str, str | None]:
-    """Execute a sweep PLAN: explicit (config, run_dir) pairs, one shared
-    supervisor — the serve weight-load amortizes across the whole plan
+    """Execute a sweep PLAN: explicit (config, run_dir) pairs, one process, one
+    shared supervisor — the serve weight-load amortizes across the whole plan
     (plans span datasets on purpose: the serve is dataset-independent, so a
     batch of datasets on one model tag pays exactly ONE weight load). One
     ``vllm serve`` per distinct serve spec across the whole plan, torn down in
@@ -1052,30 +872,11 @@ def run_plan(
     sacrifice an otherwise healthy multi-hour plan. Outcomes map run_dir ->
     None (success) or the error repr; the CLI surfaces any failure as a
     non-zero exit. ``continue_on_error=False`` restores fail-fast.
-
-    ``parallel > 1`` runs up to N cells as child processes over the shared
-    serves (child failures read as ``child exit N``); containment semantics
-    are unchanged."""
-    if parallel < 1:
-        raise ValueError(f"parallel must be >= 1, got {parallel}")
+    """
     log = get_logger(__name__)
     supervisor = _shared_supervisor(
         [cfg for cfg, _ in entries], Path(entries[0][1]).parent if entries else Path(".")
     )
-    if parallel > 1:
-        if supervisor is None:
-            raise ValueError("parallel > 1 needs at least one managed backend (a shared serve)")
-        try:
-            return _run_parallel(
-                entries,
-                supervisor,
-                parallel,
-                continue_on_error=continue_on_error,
-                manifests_dir=Path(entries[0][1]).parent / ".parallel",
-                spawn=_spawn or _default_child_spawn,
-            )
-        finally:
-            supervisor.stop_all()
     outcomes: dict[str, str | None] = {}
     try:
         for index, (cfg, run_dir) in enumerate(entries):

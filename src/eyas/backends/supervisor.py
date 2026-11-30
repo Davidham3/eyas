@@ -253,23 +253,3 @@ class ServeSupervisor:
                 }
             )
         return rows
-
-    def attach_payload(self) -> list[dict[str, Any]]:
-        """JSON-ready snapshot of the LIVE serves for child attach (parallel
-        mode): each child resolves its serve by spec key instead of launching
-        one, so the parent's single weight load is shared across cells."""
-        return [
-            {
-                "spec_key": serve.spec.key(),
-                "base_url": serve.base_url,
-                "served_model": serve.served_model,
-                "model_path": serve.spec.model_path,
-                "device": serve.spec.device,
-                "gpu_memory_utilization": serve.spec.gpu_memory_utilization,
-                "tp_size": serve.spec.tp_size,
-                "port": serve.port,
-                "log": str(serve.log_path),
-                "started_at": serve.started_at,
-            }
-            for serve in self._live.values()
-        ]

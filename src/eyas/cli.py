@@ -98,9 +98,8 @@ def main(argv: list[str] | None = None) -> int:
         "--plan",
         help=(
             "Plan TSV, one '<config yaml>\\t<run dir>' per line (# comments ok). "
-            "One shared serve across all lines (a model tag's whole batch pays "
-            "one weight load); per-run failure containment. --parallel N runs "
-            "up to N cells at once as child processes over that serve."
+            "One process, engine shared across all lines (a model tag's whole "
+            "batch pays one weight load); per-run failure containment."
         ),
     )
     sweep_p.add_argument(
@@ -157,17 +156,6 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     sweep_p.add_argument("--output-root", help="Output root (default outputs/sweep-<timestamp>)")
-    sweep_p.add_argument(
-        "--parallel",
-        type=int,
-        default=1,
-        metavar="N",
-        help=(
-            "Cells in flight at once: each runs as a child process attached to "
-            "the sweep's shared serves (managed backends; one weight load per "
-            "distinct serve spec). Default 1 = one process, sequential."
-        ),
-    )
     sweep_p.add_argument(
         "--set",
         action="append",
@@ -230,10 +218,6 @@ def _cmd_sweep(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int
         parser.error("--filter only applies to --matrix/--spec")
     if args.dry_run and not (args.matrix or args.spec):
         parser.error("--dry-run only applies to --matrix/--spec")
-    if args.parallel < 1:
-        parser.error("--parallel must be >= 1")
-    if args.parallel > 1 and args.config and not args.share_backends:
-        parser.error("--parallel > 1 with --config needs --share-backends")
     if args.spec:
         from eyas.configspec import (
             benchmark_axes_spec,
@@ -271,7 +255,7 @@ def _cmd_sweep(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int
         output_root = args.output_root or (
             Path("outputs") / f"sweep-{datetime.now():%Y%m%d-%H%M%S}"
         )
-        run_dirs = run_sweep(configs, output_root, share_backends=True, parallel=args.parallel)
+        run_dirs = run_sweep(configs, output_root, share_backends=True)
         print(f"sweep done: {len(run_dirs)} runs, output root: {output_root}")
         print(report_runs(run_dirs, fmt="md"))
         return 0
@@ -309,14 +293,14 @@ def _cmd_sweep(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int
         # matrix cells are facet products: within one leading-axis group the
         # serve spec is identical by construction, so sharing the supervised
         # serve is the whole point of sweeping a matrix in one process.
-        run_dirs = run_sweep(configs, output_root, share_backends=True, parallel=args.parallel)
+        run_dirs = run_sweep(configs, output_root, share_backends=True)
         print(f"sweep done: {len(run_dirs)} runs, output root: {output_root}")
         print(report_runs(run_dirs, fmt="md"))
         return 0
     if args.plan:
         entries = _parse_sweep_plan(Path(args.plan))
         entries = [(apply_overrides(cfg, args.set), run_dir) for cfg, run_dir in entries]
-        outcomes = run_plan(entries, parallel=args.parallel)
+        outcomes = run_plan(entries)
         failed = {k: v for k, v in outcomes.items() if v is not None}
         print(f"plan done: {len(outcomes) - len(failed)}/{len(outcomes)} runs ok")
         for run_dir, err in failed.items():
@@ -328,9 +312,7 @@ def _cmd_sweep(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int
         return 0
     configs = [apply_overrides(load_config(c), args.set) for c in args.config]
     output_root = args.output_root or (Path("outputs") / f"sweep-{datetime.now():%Y%m%d-%H%M%S}")
-    run_dirs = run_sweep(
-        configs, output_root, share_backends=args.share_backends, parallel=args.parallel
-    )
+    run_dirs = run_sweep(configs, output_root, share_backends=args.share_backends)
     print(f"sweep done: {len(run_dirs)} runs, output root: {output_root}")
     print(report_runs(run_dirs, fmt="md"))
     return 0

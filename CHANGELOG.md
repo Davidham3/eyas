@@ -18,13 +18,6 @@ them (one client per role), and the demos a task declares (one declared source p
   the budget for every distinct managed spec (routing targets included) before any launch,
   and one runtime owns the serve for the whole sweep/plan; the serve identity is echoed in
   `result.json` / `status.json`.
-- **Parallel sweep cells** (`eyas sweep --parallel N`, default 1): up to N cells run as
-  child processes over the batch's shared serve — each child attaches by serve spec key
-  instead of launching its own serve, so one weight load still serves the whole batch.
-  Child isolation keeps the per-cell execution path (logging, event loop, record store,
-  checkpoint) identical to a sequential run; failures follow the existing semantics
-  (sweep aborts, plan contains) with `child exit N` as the outcome text. A parallel batch
-  shares the engine's request queue, so use a fixed `--parallel` across runs you compare.
 - **Backend routing**: a config can declare named extra backends (`backends:`) and map
   optimizer tiers to them (`routing:`), so e.g. prompt rewriting and scoring can run on
   different deployments from one config. Evaluation traffic always rides the model under

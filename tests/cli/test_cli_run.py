@@ -113,11 +113,9 @@ class _RuntimeCalls:
 
     def __init__(self) -> None:
         self.plan_entries: list[tuple[dict, Path]] = []
-        self.plan_parallel = None
         self.sweep_configs: list[dict] = []
         self.sweep_root = None
         self.sweep_share = None
-        self.sweep_parallel = None
         self.report_dirs: list[Path] = []
         self.run_config: dict | None = None
         self.run_kwargs: dict = {}
@@ -126,16 +124,14 @@ class _RuntimeCalls:
         from eyas.engine import report as report_mod
         from eyas.engine import runtime
 
-        def _plan(entries, *, continue_on_error=True, parallel=1):
+        def _plan(entries, *, continue_on_error=True):
             self.plan_entries = list(entries)
-            self.plan_parallel = parallel
             return dict(outcomes)
 
-        def _sweep(configs, output_root, *, share_backends=False, parallel=1):
+        def _sweep(configs, output_root, *, share_backends=False):
             self.sweep_configs = list(configs)
             self.sweep_root = output_root
             self.sweep_share = share_backends
-            self.sweep_parallel = parallel
             return list(run_dirs)
 
         def _report(run_dirs, fmt="md"):
@@ -237,40 +233,7 @@ def test_sweep_config_dispatch_defaults_output_root_under_outputs(
     assert "TABLE[md]" in out
     assert calls.sweep_configs[0]["task"]["name"] == "mcq"
     assert calls.sweep_share is True
-    assert calls.sweep_parallel == 1  # default: one process, sequential
     assert str(calls.sweep_root).startswith("outputs" + "/" + "sweep-")
-
-
-def test_sweep_plan_dispatch_passes_parallel_through(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    calls = _RuntimeCalls()
-    calls.patch(monkeypatch, outcomes={str(tmp_path / "runs/ok"): None}, run_dirs=[])
-    cfg = _write_cfg(tmp_path, "a", 1)
-    plan = tmp_path / "plan.tsv"
-    plan.write_text(f"{cfg}\t{tmp_path / 'runs/ok'}\n", encoding="utf-8")
-
-    assert main(["sweep", "--plan", str(plan), "--parallel", "3"]) == 0
-    assert calls.plan_parallel == 3
-
-
-def test_sweep_parallel_rejects_zero_and_unshared_config(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    cfg = _write_cfg(tmp_path, "a", 1)
-    for argv, needle in (
-        (["sweep", "--config", str(cfg), "--parallel", "0"], "--parallel must be >= 1"),
-        (
-            ["sweep", "--config", str(cfg), "--parallel", "2"],
-            "--parallel > 1 with --config needs --share-backends",
-        ),
-    ):
-        with pytest.raises(SystemExit) as excinfo:
-            main(argv)
-        assert excinfo.value.code == 2
-        assert needle in capsys.readouterr().err
 
 
 def test_sweep_rejects_mixed_or_missing_selectors(
