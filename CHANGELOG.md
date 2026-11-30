@@ -4,6 +4,75 @@ All notable changes to Eyas are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the version follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Targets `0.2.0`. The loop contract, the eight strategies and their budgets are unchanged;
+what changed is the transport underneath them (one serving path), the routing surface above
+them (one client per role), and the demos a task declares (one declared source per task).
+
+### Added
+
+- **Managed local serving**: `backend.name: vllm` now launches a supervised `vllm serve`
+  process on your own GPU and talks HTTP to it, through the same client path as any
+  OpenAI-compatible endpoint. The supervisor enforces a zero-GPU contract in tests, checks
+  the budget for every distinct managed spec (routing targets included) before any launch,
+  and one runtime owns the serve for the whole sweep/plan; the serve identity is echoed in
+  `result.json` / `status.json`.
+- **Backend routing**: a config can declare named extra backends (`backends:`) and map
+  optimizer tiers to them (`routing:`), so e.g. prompt rewriting and scoring can run on
+  different deployments from one config. Evaluation traffic always rides the model under
+  test; routing moves optimizer/judge calls only. Assembly validates the whole surface up
+  front (unknown tiers, unknown backend names, the reserved `exec` role name, and
+  aux-role sampling are all refused before the first request). Routing provenance is
+  recorded per generation (`role:tier` ledger keys, trace role tags, a routing echo in
+  `result.json` / `status.json`).
+- **Declared task demos**: every task declares `task.params.demos` (`DemoSpec`); assembly
+  validates the declaration, draws demos at assembly time with an id-level leak invariant
+  against the evaluation split, folds the demos into prompt/cache identity via the store
+  namespace, and defines a render contract (with an explicit refusal boundary) for
+  multiple-choice tasks.
+- **Benchmark board for the current engine**: `docs/08-bench-benchmark.md` §5 carries the
+  re-measured 2B/9B board (6 datasets × 8 methods × 3 seeds) plus seeds 45–47 for the
+  ranking check; `docs/baselines-fidelity.md` §6 carries the engine-migration audit
+  (strategy code byte-identical, prompt identity, known serving-side differences, noise
+  floor). The 0.1.0 Qwen-family tables remain in §4, labeled as the history shelf.
+- `scripts/aggregate_bench_results.py`: `--tags` restricts `bench-effect` / `headline` to a
+  column subset (e.g. `--sweep <family> --tags q2b,q9b`); omitting it keeps the previous
+  default columns.
+
+### Changed
+
+- **Breaking — `backend.name: vllm` semantics**: the in-process vLLM engine is gone.
+  `vllm` is now managed-serve sugar over the HTTP client; install `eyas[vllm]` and run on
+  a host that can launch `vllm serve`. Any config that relied on in-process tensor
+  plumbing must switch to `openai` (pointed at an already-running server) or accept the
+  managed serve lifecycle.
+- **Breaking — record-store schema 4**: run directories now store per-record role
+  provenance. Stores written by 0.1.x (schema 3) are refused with a clear error instead of
+  being read with silently missing columns; resume requires a 0.2.0 store.
+- **Breaking — `task.params.demos` is required**: a task without a demos declaration fails
+  at assembly rather than defaulting. Built-in tasks and packaged cell configs ship their
+  declarations; a custom task must state its shot count (including explicit zero-shot).
+- Base cell spec pins `thinking: false`, so cell runs and published baselines share one
+  sampling setting.
+- Docs: transport/backends tutorials describe the managed-serve path; the strategy
+  contract docs note that tier routing enters through the single `Strategy.generate`
+  seam.
+
+### Fixed
+
+- Managed-serve log file names are hashed, so distinct concurrent serves can no longer
+  collide on one log path.
+
+### Upgrade notes
+
+- Reproducing a 0.1.0 table requires the 0.1.0 release (`uv pip install "eyas==0.1.0"`);
+  the 0.2.0 engine reproduces the ranking top groups but not every within-group order —
+  see `docs/08-bench-benchmark.md` §5.3 and the migration audit in
+  `docs/baselines-fidelity.md` §6.
+- The 4B / 27B / InternVL columns of the published scoreboard were not re-measured on
+  0.2.0 and are kept as 0.1.0 history only.
+
 ## [0.1.0] - 2026-11-23
 
 First stable release. Package code is unchanged from `0.1.0rc2`; this release adds the
