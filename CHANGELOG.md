@@ -31,11 +31,12 @@ them (one client per role), and the demos a task declares (one declared source p
   against the evaluation split, folds the demos into prompt/cache identity via the store
   namespace, and defines a render contract (with an explicit refusal boundary) for
   multiple-choice tasks.
-- **Benchmark board for the current engine**: `docs/08-bench-benchmark.md` §5 carries the
+- **Benchmark board on the 0.2.0 engine**: `docs/08-bench-benchmark.md` §4 carries the
   re-measured 2B/9B board (6 datasets × 8 methods × 3 seeds) plus seeds 45–47 for the
   ranking check; `docs/baselines-fidelity.md` §6 carries the engine-migration audit
   (strategy code byte-identical, prompt identity, known serving-side differences, noise
-  floor). The 0.1.0 Qwen-family tables remain in §4, labeled as the history shelf.
+  floor). The in-process-engine Qwen-family tables are no longer in the docs; they
+  remain in the repository at tag `v0.1.0`.
 - `scripts/aggregate_bench_results.py`: `--tags` restricts `bench-effect` / `headline` to a
   column subset (e.g. `--sweep <family> --tags q2b,q9b`); omitting it keeps the previous
   default columns.
@@ -66,12 +67,14 @@ them (one client per role), and the demos a task declares (one declared source p
 
 ### Upgrade notes
 
-- Reproducing a 0.1.0 table requires the 0.1.0 release (`uv pip install "eyas==0.1.0"`);
-  the 0.2.0 engine reproduces the ranking top groups but not every within-group order —
-  see `docs/08-bench-benchmark.md` §5.3 and the migration audit in
+- Reproducing a table measured on the in-process engine requires the 0.1.0 release
+  (`uv pip install "eyas==0.1.0"`); those tables now live only in the repository at tag
+  `v0.1.0`. The 0.2.0 engine reproduces the ranking top groups but not every within-group
+  order — see `docs/08-bench-benchmark.md` §4.3 and the migration audit in
   `docs/baselines-fidelity.md` §6.
 - The 4B / 27B / InternVL columns of the published scoreboard were not re-measured on
-  0.2.0 and are kept as 0.1.0 history only.
+  0.2.0; they are listed as pending in `docs/08-bench-benchmark.md` §5, and their
+  earlier numbers remain at tag `v0.1.0`.
 
 ## [0.1.0] - 2026-11-23
 

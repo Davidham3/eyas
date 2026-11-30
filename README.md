@@ -11,32 +11,25 @@ models**: bring a task, a seed prompt and a round budget (`run.max_steps`), and 
 optimization loop (hill climbing, evolutionary search, gradient-style rewriting) and hands you
 back a better prompt, with the cost accounting to prove what it spent.
 
-## The story, in one table
+## The result, in one table
 
-TextVQA (scene-text QA, rule-scored, no LLM judge), Qwen3.5-9B, held-out test split (n = 100),
-mean ± σ over the fixed seeds 42/43/44:
+TextVQA (scene-text QA, rule-scored, no LLM judge), Qwen3.5-9B, full bench test split (n = 250),
+mean ± σ over the fixed seeds 42/43/44, measured on the 0.2.0 serving path:
 
 | raw (seed prompt) | opro (optimized prompt) | Δ (pp) |
 | --- | --- | --- |
-| 0.736 ± 0.004 | **0.788 ± 0.029** | +5.2 |
+| 0.772 ± 0.002 | **0.815 ± 0.014** | +4.3 |
 
-No weights touched: the search replaced one sentence of the prompt, and the held-out gain above
-is what it bought, measured with the story config you are about to run, against a self-hosted
-OpenAI-compatible endpoint. At n = 100 a single reading carries a ±4 to 5 pp noise band, so the
-table quotes three-seed means; every seed lifted, and the σ shows the loop's real run-to-run
-spread. The published in-process-vLLM wave of the same configs tells the same story with an
-unusually tight three-seed cluster (+8.7 pp,
-[docs/07 §E2, the three-seed effect table](docs/07-quickstart-benchmark.md)); the commands and every artifact are walked end
-to end in [Getting started](docs/tutorials/getting-started.md).
+No weights touched: the search rewrote the prompt, and the held-out gain above is what it bought.
+The best cell on this column is evoprompt at 0.859 ± 0.003 (+8.7 pp). The full board (6 datasets ×
+8 methods × 3 seeds on the 2B and 9B columns, 288 completed runs plus the seeds 45–47 robustness
+check, judge-channel and token accounting on every cell) is the
+[bench board](docs/08-bench-benchmark.md).
 
-The full published scoreboard, 7 models × 6 datasets × 8 methods × 3 seeds (1008 completed runs,
-judge-channel and token accounting on every cell), is the
-[bench benchmark](docs/08-bench-benchmark.md).
-
-**0.2.0 re-baseline (current engine)**: the 2B and 9B headline columns were re-measured end to
-end on the 0.2.0 serving path — 2 tags × 6 datasets × 8 methods × 3 seeds, 288 completed runs,
-plus seeds 45–47 for the ranking-robustness check — and published as
-[docs/08 §5](docs/08-bench-benchmark.md). Headline (raw → best optimized, test splits):
+**Published columns**: the 2B and 9B headline columns were measured end to end on the 0.2.0
+serving path — 2 tags × 6 datasets × 8 methods × 3 seeds, 288 completed runs, plus seeds 45–47
+for the ranking-robustness check — and published as
+[docs/08 §4](docs/08-bench-benchmark.md). Headline (raw → best optimized, test splits):
 
 | dataset | Qwen3.5-2B | Qwen3.5-9B |
 | --- | --- | --- |
@@ -47,29 +40,29 @@ plus seeds 45–47 for the ranking-robustness check — and published as
 | nextqa | 66.0 → **71.1** (opro) | 85.1 → **85.1** (saturated) |
 | gsm8k | 80.9 → **81.2** (ape) | 95.2 → **95.9** (cot) |
 
-The 9B ranking shape reproduces the 0.1.0 order; the 2B top group saturates
-(`ape`/`hill_climb`/`raw` within 0.2 pp) — docs/08 §5.3 states the caveat. The
-remaining columns (4B, 27B, InternVL) are the 0.1.0 history shelf and are labeled
-as such there.
+The 9B ranking shape reproduces the pre-registered order and the 2B top group saturates
+(`ape`/`hill_climb`/`raw` within 0.2 pp); [docs/08 §4.3](docs/08-bench-benchmark.md) states the
+caveat. The remaining columns (4B, 27B, InternVL) are not measured on the current engine and are
+listed as pending in docs/08 §5.
 
 ## Supported methods: five published SOTA baselines, three framework baselines
 
 Eyas reproduces five state-of-the-art prompt optimization methods from the literature — **APE**,
 **OPRO**, **EvoPrompt**, **ProTeGi**, **SPO** — plus three framework baselines, all eight running
-on one strategy contract at equal budgets. Δ is the published TextVQA test gain over the seed
-prompt (mean ± σ over seeds 42/43/44, quickstart tier, machine-regenerated from the run dirs);
+on one strategy contract at equal budgets. Δ is the TextVQA test gain over the seed prompt on
+the 0.2.0 bench board (q9b, mean over seeds 42/43/44, machine-regenerated from the run dirs);
 each row links its method card, and every paper method carries a conformance record against the
 official repo pinned at commit level ([baseline fidelity](docs/baselines-fidelity.md)).
 
 | Method | Published as | Algorithmic identity | Δ vs `raw` |
 | --- | --- | --- | --- |
-| [`opro`](docs/methods.md#opro) | **OPRO** — Yang et al., *Optimization by PROmpting*, ICLR 2024 ([arXiv:2309.03409](https://arxiv.org/abs/2309.03409)) | keeps an (instruction, score) trajectory in context; the model proposes its successor from the ranking | **+8.7 pp** |
-| [`spo`](docs/methods.md#spo) | **SPO** — Xiang et al., *Self-Supervised Prompt Optimization*, Findings of EMNLP 2025 ([arXiv:2502.06855](https://arxiv.org/abs/2502.06855)) | reference-free answer voting: ABBA pairwise ballots, the selection channel never sees a gold label | +6.4 pp |
-| [`evoprompt`](docs/methods.md#evoprompt) | **EvoPrompt** — Guo et al., ICLR 2024 ([arXiv:2309.08532](https://arxiv.org/abs/2309.08532)) | evolves a prompt population with LLM-run genetic / differential-evolution operators | +5.8 pp |
-| [`ape`](docs/methods.md#ape) | **APE** — Zhou et al., *Large Language Models Are Human-Level Prompt Engineers*, ICLR 2023 ([arXiv:2211.01910](https://arxiv.org/abs/2211.01910)) | one-shot forward induction: induce instructions from demo pools, score the whole pool, keep the best | +5.6 pp |
-| [`protegi`](docs/methods.md#protegi) | **ProTeGi** — Pryzant et al., EMNLP 2023 ([arXiv:2305.03495](https://arxiv.org/abs/2305.03495)) | textual gradients on sampled errors + beam search + UCB bandit candidate selection | +1.3 pp |
-| [`hill_climb`](docs/methods.md#hill_climb) | framework baseline (classic iterative refinement) | greedy local search over a fixed edit menu | +0.2 pp |
-| [`cot`](docs/methods.md#cot) | framework baseline (chain-of-thought rendering) | identity lives in the rendered prompt, not the loop | −42.8 pp on this judgeless QA task — the published anti-pattern row |
+| [`opro`](docs/methods.md#opro) | **OPRO** — Yang et al., *Optimization by PROmpting*, ICLR 2024 ([arXiv:2309.03409](https://arxiv.org/abs/2309.03409)) | keeps an (instruction, score) trajectory in context; the model proposes its successor from the ranking | +4.3 pp |
+| [`spo`](docs/methods.md#spo) | **SPO** — Xiang et al., *Self-Supervised Prompt Optimization*, Findings of EMNLP 2025 ([arXiv:2502.06855](https://arxiv.org/abs/2502.06855)) | reference-free answer voting: ABBA pairwise ballots, the selection channel never sees a gold label | +2.4 pp |
+| [`evoprompt`](docs/methods.md#evoprompt) | **EvoPrompt** — Guo et al., ICLR 2024 ([arXiv:2309.08532](https://arxiv.org/abs/2309.08532)) | evolves a prompt population with LLM-run genetic / differential-evolution operators | **+8.7 pp** |
+| [`ape`](docs/methods.md#ape) | **APE** — Zhou et al., *Large Language Models Are Human-Level Prompt Engineers*, ICLR 2023 ([arXiv:2211.01910](https://arxiv.org/abs/2211.01910)) | one-shot forward induction: induce instructions from demo pools, score the whole pool, keep the best | +0.6 pp |
+| [`protegi`](docs/methods.md#protegi) | **ProTeGi** — Pryzant et al., EMNLP 2023 ([arXiv:2305.03495](https://arxiv.org/abs/2305.03495)) | textual gradients on sampled errors + beam search + UCB bandit candidate selection | +1.1 pp |
+| [`hill_climb`](docs/methods.md#hill_climb) | framework baseline (classic iterative refinement) | greedy local search over a fixed edit menu | +0.1 pp |
+| [`cot`](docs/methods.md#cot) | framework baseline (chain-of-thought rendering) | identity lives in the rendered prompt, not the loop | −40.9 pp on this judgeless QA task — the published anti-pattern row |
 | [`raw`](docs/methods.md#raw) | framework baseline (evaluation floor) | evaluates the seed prompt once; every Δ above is measured against it | 0 |
 
 Picking between them is a documented decision, not folklore: [which method should I
@@ -230,9 +223,9 @@ from where the datasets were built — after `uv run eyas prepare --dataset both
 (pets + sroie), `uv run eyas run --cell pets/raw` just works. (Drop the `uv run` prefix
 throughout if `eyas` is already on your PATH — an activated venv, or a plain install.)
 The address inventory is
-the published board ([quickstart benchmark](docs/07-quickstart-benchmark.md),
-[bench benchmark](docs/08-bench-benchmark.md)); `eyas gen-configs` exports a cell's
-exact effective YAML when you want to edit it.
+the [bench board](docs/08-bench-benchmark.md) (plus the
+[quickstart protocol tier](docs/07-quickstart-benchmark.md) for the mini-split cells);
+`eyas gen-configs` exports a cell's exact effective YAML when you want to edit it.
 
 Working on Eyas itself — a repo checkout with `uv sync` and the `configs/`,
 `examples/` and `scripts/` trees — starts with

@@ -129,7 +129,7 @@ round 4/400: 400 reqs in 42.53s eta≈36.24s
 round 5/400: 400 reqs in 42.68s eta≈0.00s
 ```
 
-Five lines, one full loop: the first scores the seed prompt on the 100-sample train split; the next four are OPRO's propose-and-score rounds, each proposing 4 new candidates, and every candidate is scored on the full train split, which is where the 400 requests per round come from. Provenance: this excerpt, the prompts and the numbers below are captured from the seed-42 run of exactly the two commands above, against a self-hosted OpenAI-compatible endpoint serving Qwen3.5-9B (the same checkpoint and engine settings as the published study); the accuracy table quotes all three fixed seeds.
+Five lines, one full loop: the first scores the seed prompt on the 100-sample train split; the next four are OPRO's propose-and-score rounds, each proposing 4 new candidates, and every candidate is scored on the full train split, which is where the 400 requests per round come from. The trace above is an illustrative reference run of exactly the two commands above: your round timings and request counts depend on your endpoint, and the measured numbers in the next section come from the bench board, not from replaying this trace.
 
 ## 6. The ending
 
@@ -141,7 +141,7 @@ The seed prompt (input to the loop, verbatim):
 Answer the question about the target image with a short factual phrase (one to five words).
 ```
 
-The winner OPRO returned on seed 42 (verbatim):
+An example winner from a reference run (seed 42, verbatim):
 
 ```text
 Extract the precise fact from the image and reply with only that exact value, limited to one to five words.
@@ -151,22 +151,22 @@ Same contract, tightened: the winner forbids the sentence-framing that costs sof
 
 ### The lift
 
-Held-out test accuracy (n = 100), mean ± σ over the fixed seeds 42/43/44, Qwen3.5-9B, measured by re-running the two commands above on an OpenAI-compatible endpoint, run directories kept with the material page:
+The published measurement of this method is on the [bench board](../08-bench-benchmark.md): TextVQA test split (n = 250), mean ± σ over the fixed seeds 42/43/44, Qwen3.5-9B, current engine.
 
 | Method | test accuracy | Δ vs raw (pp) |
 | --- | --- | --- |
-| raw | 0.736 ± 0.004 | — |
-| opro | **0.788 ± 0.029** | +5.2 |
+| raw | 0.772 ± 0.002 | — |
+| opro | **0.815 ± 0.014** | +4.3 |
 
-Read this honestly: every number here comes from Qwen3.5-9B, yours will vary by model. At n = 100 a single reading carries a ±4 to 5 pp noise band, which is why the table quotes three-seed means; every seed lifted (+1.3 / +9.0 / +5.3 pp), but the seed-to-seed spread (σ ≈ 2.9 pp) is the real run-to-run variance of a four-round search on a 100-question train split. The published in-process-vLLM wave of the same configs ([quickstart benchmark §E2, the three-seed effect table](../07-quickstart-benchmark.md)) measured 0.729 ± 0.002 → 0.816 ± 0.003; its three seeds landed unusually tight, so read that Δ alongside the spread shown here, not instead of it.
+Your walkthrough above optimizes on the 100-question train split and reports on its own n=100 test split, so its absolute numbers will differ from the board's. Read every number as mean ± σ: even at n = 250, a four-round search on a 248-question train split carries a seed-level spread of ≈1.4 pp on this method, which is why the table quotes three-seed means. The best cell on this column is evoprompt (0.859 ± 0.003, +8.7 pp); it works the same answer-format channel with a population instead of a score trajectory.
 
 ### The bill
 
-A single-pass baseline costs 100 requests; the 4-round OPRO search cost 1,700 requests and 1,391,946 prompt tokens, in 153.6 s of loop wall time. There is no judge channel to bill on this task (TextVQA scoring is rule-based), and every line of the accounting, judge channel included wherever one exists, is in `result.json`: see [understanding results](understanding-results.md).
+On the bench board the 4-round OPRO loop costs 3,968 requests (3,158,760 prompt tokens, 33,213 completion tokens) on the 9B column, against one 248-request train pass for the raw baseline. TextVQA scoring is rule-based, so there is no judge channel to bill. The board carries every per-cell cost line (judge channel included wherever a task has one), and your own run's accounting is in its `result.json` — see [understanding results](understanding-results.md).
 
 ## 7. No endpoint yet?
 
-You can still take the story exactly as written: the log, the prompts and the numbers are all above; come back with a key and type the two commands. To execute a complete loop today with zero downloads and zero keys, take the [guided tour](guided-tour.md), which runs the whole pipeline on a built-in synthetic task.
+You can still take the story exactly as written: the trace, the prompts and the bench numbers are all above; come back with a key and type the two commands. To execute a complete loop today with zero downloads and zero keys, take the [guided tour](guided-tour.md), which runs the whole pipeline on a built-in synthetic task.
 
 ## Next steps
 
