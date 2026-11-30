@@ -15,7 +15,9 @@
 > byte-identical greedy outputs across the two paths (Qwen3.5-2B, vllm 0.29.0,
 > temperature 0, seed 42, thinking off), so the record stands as the same-weights
 > baseline; the cells reproduce through the managed surface
-> (`gpu_memory_utilization` + `serve_args`).
+> (`gpu_memory_utilization` + `serve_args`). **§5 re-measures the q2b/q9b columns
+> directly on 0.2.0** — read those for current-engine numbers; §4 stays a
+> history shelf for the columns §5 does not cover.
 >
 > - **B, model sweep**: the same cells at Qwen3.5-2B / 4B / 9B and
 >   InternVL3.5-2B / 4B / 8B. Headline hypothesis: optimized small ≈ unoptimized
@@ -178,7 +180,12 @@ uv run eyas sweep --spec src/eyas/spec/benchmark.yaml \
 
 They are diagnostics, not part of the 1008-run set.
 
-## 4. Results (Qwen family)
+## 4. Results (Qwen family) — 0.1.0 history shelf
+
+> **History shelf, not current-engine numbers.** Everything in §4 (and the
+> InternVL tables in §D) was measured on the 0.1.0 in-process vLLM engine and is
+> kept exactly as measured. The 0.2.0 re-baseline covers the q2b/q9b columns
+> only and publishes them in §5; it does not overwrite this shelf.
 
 Every cell succeeded (Qwen half: 4 tags × 6 datasets × 3 seeds = 72
 sweeps / 576 runs, all 8 methods each). Tables are emitted by
@@ -602,3 +609,165 @@ Readings:
   format-controlled arm lands at 80.0, so the column's +12..+17 pp is the output
   contract, while parsed-only raw (0.783) and the control (0.800) bracket the
   reasoning level.
+
+## 5. 0.2.0 re-baseline board (q2b / q9b)
+
+The 0.2.0 engine replaces the in-process vLLM path with a supervised `vllm serve`
+behind the OpenAI-compatible client (transport audit in the header note). To keep
+the scoreboard honest across that migration, the two headline columns — q2b and
+q9b — were re-measured end to end on 0.2.0: **2 tags × 6 datasets × 8 methods ×
+seeds 42/43/44 = 48 sweeps / 288 runs**, every cell completed with no failures.
+Seeds 45–47 were then added for the methods whose adjacent gaps sit inside the
+noise band, to test whether the 0.1.0 ranking shape survives the migration (§5.3).
+
+Transport provenance of this board:
+
+- engine **eyas 0.2.0.dev0**, source commit `b9ecbd4`, spec_sha `8cb3b23c9e1d`;
+- serving: managed `vllm serve`, vllm 0.29.0, transformers 5.22.0,
+  `gpu_memory_utilization: 0.9`, admission at the vLLM default;
+- runtime: one A100-80G container per tag × seed, one engine weight load per
+  container (a sweep plan batches the six dataset waves), zero installs at run
+  time — a pinned offline venv built from the 0.2.0 wheel;
+- dates: 2026-11-24 → 2026-11-26 (seeds 42–44), 2026-11-27 (seeds 45–47).
+
+Columns this re-baseline did not cover (q4b, q38b, InternVL) keep the 0.1.0
+shelf values in §4; a v2 number and a shelf number under the same column header
+are not the same measurement generation.
+
+The tables below are emitted by the same generator as §4:
+
+```bash
+# <board family> is the run-output stem of the 0.2.0 re-baseline run set
+uv run python scripts/aggregate_bench_results.py bench-effect \
+    --sweep <board family> --tags q2b,q9b
+```
+
+The `--tags` restriction exists because this run family measured only the two
+columns it publishes; the full-family default stays the 0.1.0 matrix.
+
+### 5.1 Headline (raw → best optimized, seeds 42/43/44)
+
+| dataset | q2b | q9b |
+| --- | --- | --- |
+| pets | 81.2 → **83.2** (evoprompt) | 86.4 → **87.0** (evoprompt) |
+| cub | 36.3 → **39.9** (evoprompt) | 50.4 → **52.6** (ape) |
+| sroie | 81.2 → **83.3** (opro) | 81.4 → **89.1** (opro) |
+| textvqa | 78.4 → **78.6** (protegi) | 77.2 → **85.9** (evoprompt) |
+| nextqa | 66.0 → **71.1** (opro) | 85.1 → **85.1** (saturated) |
+| gsm8k | 80.9 → **81.2** (ape) | 95.2 → **95.9** (cot) |
+
+The qualitative readings of §4 carry over: the 9B column keeps its large sroie /
+textvqa prompt headroom, the 2B column stays saturated on pets/textvqa, and
+nextqa 9B is at its raw ceiling. Cells whose loop bill shows
+`(resume: billed on first attempt)` replayed from the run-directory record store
+after a transport failure was retried; accuracy is the stored outcome of the same
+computation and is unaffected.
+
+### bench pets (accuracy)
+
+| method | q2b accuracy | q9b accuracy | Δ q2b (pp) | Δ q9b (pp) |
+|---|---|---|---|---|
+| raw | 81.2% ±0.7% (n=3)<br>req 296 (judge 0) tok 90412/43959 [cost n=1] | 86.4% ±0.2% (n=3)<br>req (resume: billed on first attempt) |  |  |
+| cot | 79.9% ±0.3% (n=3)<br>req 592 (judge 296) tok 264538/83622 [cost n=1] | 85.2% ±0.2% (n=3)<br>req (resume: billed on first attempt) | -1.2 | -1.3 |
+| evoprompt | 83.2% ±1.9% (n=3)<br>req 12629 (judge 6315) tok 5526419/1606992 | 87.0% ±1.0% (n=3)<br>req (resume: billed on first attempt) | +2.0 | +0.6 |
+| hill_climb | 81.7% ±0.4% (n=3)<br>req 6512 (judge 3256) tok 2230691/580669 [cost n=1] | 85.6% ±0.4% (n=3)<br>req (resume: billed on first attempt) | +0.5 | -0.8 |
+| opro | 81.2% ±0.6% (n=3)<br>req 8880 (judge 4440) tok 3482383/469096 | 86.3% ±0.1% (n=3)<br>req 7499 (judge 3749) tok 3623520/3111522 | +0.0 | -0.2 |
+| protegi | 79.0% ±1.3% (n=3)<br>req 1728 (judge 864) tok 741073/260149 | 83.1% ±4.5% (n=3)<br>req 2304 (judge 1152) tok 1332967/1409427 | -2.2 | -3.3 |
+| spo | 65.3% ±7.0% (n=3)<br>req 885 (judge 0) tok 757945/206773 | 84.5% ±0.5% (n=3)<br>req 696 (judge 0) tok 506798/161980 | -15.9 | -1.9 |
+| ape | 79.5% ±0.6% (n=3)<br>req 1579 (judge 789) tok 689632/199490 | 86.8% ±0.4% (n=3)<br>req 1579 (judge 789) tok 698875/567002 | -1.7 | +0.4 |
+
+### bench cub (accuracy)
+
+| method | q2b accuracy | q9b accuracy | Δ q2b (pp) | Δ q9b (pp) |
+|---|---|---|---|---|
+| raw | 36.3% ±0.5% (n=3)<br>req 261 (judge 0) tok 64061/47041 [cost n=1] | 50.4% ±0.1% (n=3)<br>req (resume: billed on first attempt) |  |  |
+| cot | 35.7% ±0.4% (n=3)<br>req 522 (judge 261) tok 203331/94555 [cost n=1] | 48.3% ±0.7% (n=3)<br>req (resume: billed on first attempt) | -0.6 | -2.2 |
+| evoprompt | 39.9% ±0.8% (n=3)<br>req 11658 (judge 5829) tok 4353323/1881571 | 50.4% ±0.5% (n=3)<br>req 783 (judge 392) tok 337830/351144 [cost n=2] | +3.6 | +0.0 |
+| hill_climb | 35.7% ±0.8% (n=3)<br>req 4698 (judge 2349) tok 1346035/460691 [cost n=1] | 48.1% ±0.5% (n=3)<br>req (resume: billed on first attempt) | -0.6 | -2.4 |
+| opro | 36.8% ±0.2% (n=3)<br>req 7656 (judge 3828) tok 2866601/1052552 | 49.3% ±1.2% (n=3)<br>req 8178 (judge 4089) tok 3527062/3752067 | +0.6 | -1.1 |
+| protegi | 36.4% ±0.8% (n=3)<br>req 2283 (judge 1141) tok 797479/283067 | 50.0% ±3.5% (n=3)<br>req 2304 (judge 1152) tok 1155637/1313618 | +0.1 | -0.4 |
+| spo | 30.4% ±5.8% (n=3)<br>req 794 (judge 0) tok 514638/237555 | 50.3% ±2.0% (n=3)<br>req 681 (judge 0) tok 427685/150616 | -5.9 | -0.2 |
+| ape | 37.0% ±0.7% (n=3)<br>req 1566 (judge 783) tok 492580/182169 [cost n=2] | 52.6% ±0.5% (n=3)<br>req 1914 (judge 957) tok 708700/754575 | +0.8 | +2.1 |
+
+### bench sroie (field_acc)
+
+| method | q2b field_acc | q9b field_acc | Δ q2b (pp) | Δ q9b (pp) |
+|---|---|---|---|---|
+| raw | 81.2% ±0.1% (n=3)<br>req 248 (judge 0) tok 354210/24777 [cost n=1] | 81.4% ±0.3% (n=3)<br>req (resume: billed on first attempt) |  |  |
+| cot | 74.3% ±1.1% (n=3)<br>pf 5.5% → parsed 78.6%<br>req 248 (judge 0) tok 363634/87111 [cost n=1] | 87.4% ±0.2% (n=3)<br>req (resume: billed on first attempt) | -6.9 | +6.0 |
+| evoprompt | 82.5% ±0.2% (n=3)<br>req 6531 (judge 0) tok 9414991/690199 | 87.6% ±0.0% (n=3)<br>req 248 (judge 0) tok 359666/25891 [cost n=1] | +1.3 | +6.2 |
+| hill_climb | 82.2% ±0.2% (n=3)<br>req 2728 (judge 0) tok 3930038/273858 [cost n=1] | 88.6% ±0.0% (n=3)<br>req (resume: billed on first attempt) | +1.0 | +7.2 |
+| opro | 83.3% ±0.3% (n=3)<br>req 3720 (judge 0) tok 5410035/462973 | 89.1% ±0.5% (n=3)<br>req 3968 (judge 0) tok 5751184/411474 | +2.1 | +7.7 |
+| protegi | 81.4% ±0.9% (n=3)<br>req 971 (judge 0) tok 1395129/99710 | 85.9% ±0.5% (n=3)<br>req 992 (judge 0) tok 1437862/101229 | +0.2 | +4.5 |
+| spo | 80.7% ±0.3% (n=3)<br>req 682 (judge 0) tok 1157372/203981 | 85.4% ±2.4% (n=3)<br>req 531 (judge 0) tok 1252924/73183 | -0.5 | +4.0 |
+| ape | 81.3% ±0.1% (n=3)<br>req 661 (judge 0) tok 944477/64330 | 88.6% ±0.2% (n=3)<br>req 827 (judge 0) tok 1189711/84173 | +0.1 | +7.2 |
+
+### bench textvqa (accuracy)
+
+| method | q2b accuracy | q9b accuracy | Δ q2b (pp) | Δ q9b (pp) |
+|---|---|---|---|---|
+| raw | 78.4% ±0.4% (n=3)<br>req 248 (judge 0) tok 196942/877 [cost n=1] | 77.2% ±0.2% (n=3)<br>req (resume: billed on first attempt) |  |  |
+| cot | 71.7% ±0.3% (n=3)<br>req 248 (judge 0) tok 201902/1499 [cost n=1] | 36.3% ±0.5% (n=3)<br>req (resume: billed on first attempt) | -6.6 | -40.9 |
+| evoprompt | 77.0% ±0.8% (n=3)<br>req 6365 (judge 0) tok 5176117/51114 | 85.9% ±0.3% (n=3)<br>req (resume: billed on first attempt) | -1.3 | +8.7 |
+| hill_climb | 78.4% ±0.4% (n=3)<br>req 2232 (judge 0) tok 1795294/7793 [cost n=1] | 76.9% ±0.2% (n=3)<br>req (resume: billed on first attempt) | +0.1 | -0.3 |
+| opro | 77.8% ±0.4% (n=3)<br>req 3224 (judge 0) tok 2592817/34625 | 81.5% ±1.4% (n=3)<br>req 3968 (judge 0) tok 3158760/33213 | -0.5 | +4.3 |
+| protegi | 78.6% ±0.4% (n=3)<br>req 599 (judge 0) tok 485961/6798 | 78.3% ±1.7% (n=3)<br>req 1116 (judge 0) tok 908987/4255 | +0.2 | +1.1 |
+| spo | 74.5% ±2.7% (n=3)<br>req 813 (judge 0) tok 923252/46764 | 79.6% ±4.7% (n=3)<br>req 773 (judge 0) tok 903160/20986 | -3.8 | +2.4 |
+| ape | 78.4% ±0.4% (n=3)<br>req 744 (judge 0) tok 587850/73559 | 77.8% ±1.1% (n=3)<br>req 579 (judge 0) tok 456307/33612 | +0.0 | +0.6 |
+
+### bench nextqa (accuracy)
+
+| method | q2b accuracy | q9b accuracy | Δ q2b (pp) | Δ q9b (pp) |
+|---|---|---|---|---|
+| raw | 66.0% ±0.0% (n=3)<br>req 248 (judge 0) tok 2107162/1063 [cost n=1] | 85.1% ±0.4% (n=3)<br>req (resume: billed on first attempt) |  |  |
+| cot | 64.5% ±0.8% (n=3)<br>req 496 (judge 248) tok 2162319/17361 [cost n=1] | 81.6% ±0.6% (n=3)<br>req (resume: billed on first attempt) | -1.5 | -3.5 |
+| evoprompt | 66.4% ±2.3% (n=3)<br>req 15707 (judge 7853) tok 68257560/145370 | 84.8% ±0.0% (n=3)<br>req 5952 (judge 2976) tok 25742390/1040886 | +0.4 | -0.3 |
+| hill_climb | 67.5% ±0.2% (n=3)<br>req 4464 (judge 2232) tok 19255597/35247 [cost n=1] | 85.1% ±0.2% (n=3)<br>req 2976 (judge 1488) tok 12861989/1944091 | +1.5 | +0.0 |
+| opro | 71.1% ±2.0% (n=3)<br>req 6283 (judge 3141) tok 27319241/34549 | 83.5% ±1.0% (n=3)<br>req 6448 (judge 3224) tok 27973849/1194037 | +5.1 | -1.6 |
+| protegi | 66.1% ±1.6% (n=3)<br>req 1695 (judge 847) tok 7353145/11471 | 82.8% ±1.1% (n=3)<br>req 2149 (judge 1075) tok 9449097/577578 | +0.1 | -2.3 |
+| spo | 57.3% ±0.8% (n=3)<br>pf 13.5% → parsed 66.8%<br>req 384 (judge 0) tok 7612646/23874 | 84.8% ±0.0% (n=3)<br>req 180 (judge 0) tok 3679336/2925 [cost n=2] | -8.7 | -0.3 |
+| ape | 66.7% ±0.2% (n=3)<br>req 1323 (judge 661) tok 5746157/8809 | 84.7% ±0.2% (n=3)<br>req 2480 (judge 1240) tok 10750291/447072 | +0.7 | -0.4 |
+
+### bench gsm8k (accuracy)
+
+| method | q2b accuracy | q9b accuracy | Δ q2b (pp) | Δ q9b (pp) |
+|---|---|---|---|---|
+| raw | 80.9% ±0.7% (n=3)<br>req 248 (judge 0) tok 25697/99439 [cost n=1] | 95.2% ±0.6% (n=3)<br>req (resume: billed on first attempt) |  |  |
+| cot | 79.7% ±0.2% (n=3)<br>req 248 (judge 0) tok 29665/77192 [cost n=1] | 95.9% ±0.4% (n=3)<br>req (resume: billed on first attempt) | -1.2 | +0.7 |
+| evoprompt | 79.3% ±1.6% (n=3)<br>req 5291 (judge 0) tok 587056/1745698 | 94.4% ±1.7% (n=3)<br>req 248 (judge 0) tok 27185/108750 [cost n=1] | -1.6 | -0.8 |
+| hill_climb | 80.1% ±0.5% (n=3)<br>req 2232 (judge 0) tok 254089/890498 [cost n=1] | 94.3% ±0.5% (n=3)<br>req (resume: billed on first attempt) | -0.8 | -0.9 |
+| opro | 77.9% ±2.2% (n=3)<br>req 2728 (judge 0) tok 311766/921421 | 94.7% ±1.1% (n=3)<br>req 3968 (judge 0) tok 421072/1276032 | -3.1 | -0.5 |
+| protegi | 76.0% ±0.9% (n=3)<br>req 827 (judge 0) tok 97068/218370 | 94.8% ±0.7% (n=3)<br>req 806 (judge 0) tok 113405/345273 | -4.9 | -0.4 |
+| spo | 76.1% ±0.2% (n=3)<br>req 140 (judge 0) tok 16974/42216 [cost n=2] | 95.6% ±0.3% (n=3)<br>req (resume: billed on first attempt) | -4.8 | +0.4 |
+| ape | 81.2% ±0.0% (n=3)<br>req 744 (judge 0) tok 83456/202526 | 95.3% ±0.2% (n=3)<br>req 496 (judge 0) tok 59082/166793 | +0.3 | +0.1 |
+
+### 5.2 A note on spread
+
+Independent seeds on this board spread up to ±2 pp on the 2B optimizer cells
+(pets spo ±7.0 is the outlier, matching the 0.1.0 shelf's own spo instability),
+which is wider than the 0.1.0 shelf's typical band. Treat adjacent top-group
+methods as ties unless a gap clears ≈1 pp on this board.
+
+### 5.3 Ranking shape vs the 0.1.0 order (pre-registered acceptance)
+
+The comparison was pre-registered before the runs: per tag, the mean Δpp vs the
+raw cell of the same tag and seed; tie groups are the transitive closure of
+adjacent gaps < 0.5 pp in the 0.1.0 numbers; the v2 order must respect the
+between-group partial order (within-group permutations are legal); any inversion
+is a failure and the line is not loosened after seeing data.
+
+- **q9b: reproduced.** Six-seed mean Δ: opro +1.58 > ape +1.37 > hill_climb
+  +0.49 > spo +0.02 ≈ raw 0. Every frozen group holds. The two three-seed
+  crossings (ape over opro by 0.25 pp, spo over hill_climb by 0.26 pp) disappear
+  with six seeds: seed noise, not a shape change.
+- **q2b: not reproduced.** Six-seed mean Δ: ape +0.18 > hill_climb +0.02 ≈ raw 0
+  > protegi −0.50 > spo −4.95. hill_climb formally outranks raw (by 0.02 pp) and
+  protegi (by 0.50 pp). The per-seed hill_climb − protegi gaps are
+  +1.17 / +1.23 / +1.68 / +0.07 / +0.55 / −1.58 (SE ≈ 0.46): the two methods swap
+  places across seeds, and the 0.1.0 tie-group boundary between them is not
+  reproducible at this measurement's resolution. Strategies, sampling tiers and
+  seed prompts are byte-identical across engine generations (the migration audit
+  in [Baseline fidelity](baselines-fidelity.md) §6), so this reads as trajectory
+  noise on a 2B model, not a transport defect. **The q2b board is published with
+  that caveat**: its ordering claims stop at "top group ≈ raw"; do not quote
+  sub-group orderings within the q2b top group.

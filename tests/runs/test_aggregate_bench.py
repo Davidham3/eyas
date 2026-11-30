@@ -273,3 +273,43 @@ def test_method_cards_degrade_without_raw(tmp_path: Path, capsys) -> None:
     cap = capsys.readouterr()
     assert cap.out.strip() == ""
     assert "raw" in cap.err
+
+
+def test_bench_effect_tags_restrict_the_columns(tmp_path: Path, capsys) -> None:
+    """A partial run family (a re-baseline covering only q2b/q9b) restricts the
+    published columns to the tags it actually measured; unmeasured tags are
+    absent, not em dashes."""
+    mod = _load()
+    _cell(tmp_path, "r5_q2b", "pets", "raw", "42", 0.80)
+    _cell(tmp_path, "r5_q9b", "pets", "raw", "42", 0.86)
+
+    rc = mod.main(
+        [
+            "--outputs-root",
+            str(tmp_path),
+            "bench-effect",
+            "--dataset",
+            "pets",
+            "--sweep",
+            "r5",
+            "--tags",
+            "q2b,q9b",
+        ]
+    )
+
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "q2b accuracy" in out and "q9b accuracy" in out
+    assert "q4b" not in out and "q38b" not in out
+
+
+def test_headline_tags_restrict_the_columns(tmp_path: Path) -> None:
+    mod = _load()
+    _cell(tmp_path, "r5_q2b", "pets", "raw", "42", 0.80)
+    _cell(tmp_path, "r5_q9b", "pets", "raw", "42", 0.86)
+
+    table = mod.headline(tmp_path, family="r5", tags=("q2b", "q9b"))
+
+    header = table.splitlines()[0]
+    assert "| q2b |" in header and "| q9b |" in header
+    assert "q4b" not in header and "ivl" not in header

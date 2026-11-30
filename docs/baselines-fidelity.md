@@ -262,9 +262,109 @@ say so); docs/07
 comes from the quickstart run set (15 sweep invocations covering 90 E2 cells and
 6 E1 arm cells) and is unchanged by the bench regeneration. The seed-42 directional readings all reproduced in the full-method
 q9b sweep, which supplies the published 9B columns; the whole chain
-(configs → runs → tables) is one generation.
+(configs → runs → tables) is one generation. The 0.2.0 re-baseline board
+(docs/08 §5) is a second, separately regenerable generation covering the
+q2b/q9b columns; §6 is its migration audit.
 
-## 6. Reproduction pointers
+## 6. Engine migration audit: 0.1.0 → 0.2.0 re-baseline
+
+The published boards were first measured on the 0.1.0 engine, whose `backend.name:
+vllm` ran in-process. 0.2.0 retires that path: the same backend now runs a
+supervised `vllm serve` behind the OpenAI-compatible client, and the serving
+knobs move to the managed surface (`gpu_memory_utilization`, `serve_args`). This
+section is the audit that lets the two generations be read against each other:
+what was re-measured, what is provably identical, what moved, and what that
+means for ordering claims.
+
+**Re-measured on 0.2.0** (2026-11-24 – 2026-11-27): the q2b and q9b columns,
+6 datasets × 8 methods × seeds 42/43/44 = 288 runs, every cell completed, plus
+seeds 45–47 for the methods whose adjacent gaps sit inside the noise band
+(hill_climb, ape, protegi, opro, spo, with raw anchors). Engine `eyas 0.2.0.dev0`
+(commit `b9ecbd4`), spec_sha `8cb3b23c9e1d`, vllm 0.29.0, transformers 5.22.0,
+`gpu_memory_utilization: 0.9`. The board itself is
+[docs/08 §5](08-bench-benchmark.md).
+
+### 6.1 Instrument equivalence (what is provably unchanged)
+
+- **Strategy code is byte-identical.** `git diff` between the v0.1.0 tag and the
+  0.2.0 source is empty for the optimizer modules (`engine/strategies/*.py`).
+  Method hyperparameters are unchanged; the sampling tiers are unchanged
+  (generate 0.9 / evolve 0.7 / eval 0.0).
+- **Prompts are identical.** The task seed prompts hash to the same `prompt_id`
+  in both generations' record stores (e.g. pets raw/cot `fe8a5ecb65f8`); the
+  matrix runs zero-shot, so the task-level demo declarations added in 0.2.0
+  render no extra request content, and zero-shot requests are byte-identical.
+- **Thinking is off on both paths.** The serve path would default thinking ON
+  for this chat template; the 0.2.0 defaults set `sampling.thinking: false`,
+  reproducing 0.1.0's `enable_thinking=False` forwarding verbatim.
+- **Transport parity.** 40/40 byte-identical greedy outputs between the two
+  paths (Qwen3.5-2B, temperature 0, seed 42, thinking off).
+
+### 6.2 Known measurement differences
+
+| Item | 0.1.0 | 0.2.0 |
+| --- | --- | --- |
+| serving | in-process vllm | supervised `vllm serve` + OpenAI client |
+| `gpu_memory_utilization` | 0.85 | 0.9 |
+| admission | engine defaults | vLLM default (`--limit-mm-per-prompt` cap removed for protocol parity) |
+| client timeout | n/a (in-process) | 300 s default; 900 s on the video datasets (failure classification only — a timeout gates failure, never generation) |
+| record-store schema | 3 | 4 (adds the evaluator `role` column; outcome keys unchanged) |
+| nextqa video pipeline | — | new preprocessing (see 6.3) |
+
+### 6.3 Noise floor, measured
+
+Same prompt, greedy evaluation, both generations on identical samples:
+
+- **images are symmetric**: pets −0.2 pp overall (28 samples up / 30 down out of
+  1110), textvqa 0/0 — no systematic image-pipeline change; per-cell re-roll
+  noise is ≈±0.2–0.5 pp.
+- **nextqa is asymmetric**: +3.6 pp (12 up / 3 down out of 250) — a real video
+  preprocessing migration, uniform across methods, therefore a shift of the
+  whole dataset level and not a ranking cause.
+
+### 6.4 Per-dataset drift (v2 − 0.1.0, pp; seeds 42–44, all 8 methods)
+
+q2b:
+
+| ds | raw | cot | hill_climb | evoprompt | opro | ape | protegi | spo |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| pets | +0.27 | +0.57 | +3.06 | -0.66 | -0.39 | -2.28 | -1.47 | -11.02 |
+| cub | +0.19 | -0.06 | +1.47 | +0.00 | +0.26 | -2.62 | -2.23 | -2.11 |
+| sroie | -0.20 | +1.63 | +0.00 | +0.90 | +0.10 | +0.10 | +0.52 | +0.38 |
+| textvqa | -0.40 | +0.36 | +0.00 | -0.31 | -0.62 | -0.04 | +0.13 | -1.87 |
+| nextqa | -0.40 | +0.67 | +0.67 | +0.93 | +3.07 | +0.40 | -1.87 | -2.80 |
+| gsm8k | +1.07 | -2.00 | +1.07 | +2.00 | -1.07 | +1.07 | -0.40 | +1.07 |
+
+q9b:
+
+| ds | raw | cot | hill_climb | evoprompt | opro | ape | protegi | spo |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| pets | +0.24 | +0.63 | -1.68 | -0.42 | +0.03 | +1.23 | -2.70 | -2.25 |
+| cub | +0.13 | +2.17 | +1.28 | -0.32 | +0.51 | +1.21 | +2.49 | +9.32 |
+| sroie | +0.33 | -0.30 | +0.23 | +0.20 | +0.67 | +1.57 | -0.71 | -0.30 |
+| textvqa | +0.27 | -0.40 | -0.00 | +0.04 | -0.93 | +0.89 | +2.31 | -2.93 |
+| nextqa | +3.60 | +1.73 | +3.87 | +4.13 | +2.80 | +3.87 | +2.80 | +3.20 |
+| gsm8k | -1.20 | +0.27 | -1.20 | +1.20 | -0.13 | +0.53 | +1.60 | +0.80 |
+
+Readings: the non-optimized anchors stay inside the noise floor on every image
+dataset (raw and cot ≤1 pp except gsm8k's ±1–2 pp on 250 samples); nextqa moves
+up uniformly by +2.8–4.1 pp in every method (6.3); the optimizer cells carry the
+seed-level spread the board already shows, with pets spo −11.0 (2B) at the wide
+end — consistent with its known instability, not a new failure mode.
+
+### 6.5 Ranking-shape conclusion
+
+- **q9b: the 0.1.0 order is reproduced.** Six-seed Δ: opro +1.58 > ape +1.37 >
+  hill_climb +0.49 > spo +0.02 ≈ raw 0; frozen groups hold; the three-seed
+  crossings (0.25/0.26 pp) vanish with three more seeds — they were noise.
+- **q2b: sub-group order is not reproduced.** Six-seed Δ: ape +0.18 >
+  hill_climb +0.02 ≈ raw 0 > protegi −0.50 > spo −4.95. The hill_climb/protegi
+  per-seed gap flips sign across seeds (+1.17 … −1.58, SE ≈ 0.46). With
+  byte-identical strategies, prompts and sampling (6.1), this is trajectory
+  noise of adjacent 2B methods at this budget, not a migration defect. Ordering
+  claims on q2b stop at "top group ≈ raw"; see docs/08 §5.3.
+
+## 7. Reproduction pointers
 
 - Re-clone each authority repo at the pinned commit of §2 and read the cited
   files; a clone at any other hash is not authority.

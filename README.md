@@ -33,6 +33,25 @@ The full published scoreboard, 7 models × 6 datasets × 8 methods × 3 seeds (1
 judge-channel and token accounting on every cell), is the
 [bench benchmark](docs/08-bench-benchmark.md).
 
+**0.2.0 re-baseline (current engine)**: the 2B and 9B headline columns were re-measured end to
+end on the 0.2.0 serving path — 2 tags × 6 datasets × 8 methods × 3 seeds, 288 completed runs,
+plus seeds 45–47 for the ranking-robustness check — and published as
+[docs/08 §5](docs/08-bench-benchmark.md). Headline (raw → best optimized, test splits):
+
+| dataset | Qwen3.5-2B | Qwen3.5-9B |
+| --- | --- | --- |
+| pets | 81.2 → **83.2** (evoprompt) | 86.4 → **87.0** (evoprompt) |
+| cub | 36.3 → **39.9** (evoprompt) | 50.4 → **52.6** (ape) |
+| sroie | 81.2 → **83.3** (opro) | 81.4 → **89.1** (opro) |
+| textvqa | 78.4 → **78.6** (protegi) | 77.2 → **85.9** (evoprompt) |
+| nextqa | 66.0 → **71.1** (opro) | 85.1 → **85.1** (saturated) |
+| gsm8k | 80.9 → **81.2** (ape) | 95.2 → **95.9** (cot) |
+
+The 9B ranking shape reproduces the 0.1.0 order; the 2B top group saturates
+(`ape`/`hill_climb`/`raw` within 0.2 pp) — docs/08 §5.3 states the caveat. The
+remaining columns (4B, 27B, InternVL) are the 0.1.0 history shelf and are labeled
+as such there.
+
 ## Supported methods: five published SOTA baselines, three framework baselines
 
 Eyas reproduces five state-of-the-art prompt optimization methods from the literature — **APE**,

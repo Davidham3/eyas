@@ -44,6 +44,7 @@ Usage examples (run from the repo root):
     python scripts/aggregate_bench_results.py quickstart-cost
     python scripts/aggregate_bench_results.py e1-parity
     python scripts/aggregate_bench_results.py bench-effect --dataset sroie
+    python scripts/aggregate_bench_results.py bench-effect --sweep r5 --tags q2b,q9b  # partial family
     python scripts/aggregate_bench_results.py internvl-effect --dataset pets
     python scripts/aggregate_bench_results.py headline
     python scripts/aggregate_bench_results.py method-cards --dataset textvqa
@@ -527,14 +528,19 @@ def method_cards(outputs_root: Path, dataset: str) -> str:
 # --------------------------------------------------------------------- headline
 
 
-def bench_columns(family: str) -> list[tuple[str, str, tuple[str, ...]]]:
+def bench_columns(
+    family: str, tags: tuple[str, ...] | None = None
+) -> list[tuple[str, str, tuple[str, ...]]]:
     """Bench / README columns: the three published Qwen3.5 tags plus the
-    extension tag (q38b)."""
-    tags = (*BENCH_TAGS, "q9b", *EXT_BENCH_TAGS)
+    extension tag (q38b); ``tags`` restricts the columns for partial run sets
+    (e.g. a re-baseline that only covers q2b/q9b)."""
+    tags = tags or (*BENCH_TAGS, "q9b", *EXT_BENCH_TAGS)
     return [(t, f"{family}_{t}", BENCH_SEEDS) for t in tags]
 
 
-def headline(outputs_root: Path, family: str = "matrix") -> str:
+def headline(
+    outputs_root: Path, family: str = "matrix", tags: tuple[str, ...] | None = None
+) -> str:
     """README scoreboard: per dataset × model column, raw -> best optimized cell.
 
     The published run set (matrix) covers all seven model columns (six
@@ -545,8 +551,9 @@ def headline(outputs_root: Path, family: str = "matrix") -> str:
     "raw → —" (no optimized cell) with a stderr warning, instead of a silent
     number.
     """
-    columns = [(name, stem) for name, stem, _ in bench_columns(family)]
-    columns += [(t, f"{family}_{t}") for t in IVL_TAGS]
+    columns = [(name, stem) for name, stem, _ in bench_columns(family, tags)]
+    if tags is None:  # a restricted column set is exactly the caller's list
+        columns += [(t, f"{family}_{t}") for t in IVL_TAGS]
     agg = BenchAgg(outputs_root, family=family)
     lines = ["| dataset | " + " | ".join(name for name, _ in columns) + " |"]
     lines.append("| --- |" + " --- |" * len(columns))
@@ -607,6 +614,14 @@ def main(argv: list[str] | None = None) -> int:
             help="sweep stem family (default: matrix, the published run set)",
         )
 
+    def add_tags(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--tags",
+            default="",
+            help="comma list of model tags to restrict the columns to "
+            "(default: the published set; use for partial run families)",
+        )
+
     p = sub.add_parser("quickstart-effect", help="per-dataset E2 tables (mean ± population σ)")
     add_dataset(p, DATASETS)
     p = sub.add_parser("quickstart-cost", help="E3 cost profile (seed 42)")
@@ -618,6 +633,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     add_dataset(p, BENCH_DATASETS)
     add_family(p)
+    add_tags(p)
     p = sub.add_parser(
         "internvl-effect",
         help="InternVL family tables (ivl2b/ivl4b/ivl8b, cost in cell)",
@@ -626,6 +642,7 @@ def main(argv: list[str] | None = None) -> int:
     add_family(p)
     p = sub.add_parser("headline", help="README bench scoreboard (raw → best per model column)")
     p.add_argument("--sweep", default="matrix", help="sweep stem family (default: matrix)")
+    add_tags(p)
     p = sub.add_parser(
         "method-cards",
         help="per-method evidence lines (quickstart E2 tier: "
@@ -650,9 +667,10 @@ def main(argv: list[str] | None = None) -> int:
         print(e1_parity(root))
     elif args.command == "bench-effect":
         agg = BenchAgg(root, family=args.sweep)
+        tag_filter = tuple(t for t in args.tags.split(",") if t) or None
         for ds in resolve_datasets(args.dataset, BENCH_DATASETS):
             print(f"### bench {ds} ({PRIMARY_METRIC[ds]})\n")
-            print(agg._table(ds, bench_columns(args.sweep)))
+            print(agg._table(ds, bench_columns(args.sweep, tag_filter)))
             print()
     elif args.command == "internvl-effect":
         agg = BenchAgg(root, family=args.sweep)
@@ -670,7 +688,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             print()
     elif args.command == "headline":
-        print(headline(root, family=args.sweep))
+        tag_filter = tuple(t for t in args.tags.split(",") if t) or None
+        print(headline(root, family=args.sweep, tags=tag_filter))
     elif args.command == "method-cards":
         for ds in resolve_datasets(args.dataset, DATASETS):
             print(method_cards(root, ds))
