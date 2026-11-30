@@ -94,6 +94,11 @@ primary block above is exactly that (`eyas[api,prepare]`):
 | `uv pip install "eyas[api]"` | OpenAI-compatible HTTP client | Lightest option; rendering happens server-side |
 | `uv pip install "eyas[prepare]"` | `eyas prepare` dataset download/convert | Needed once per dataset; heavy reader stack (datasets, pyarrow) |
 
+> **Upgrading from 0.1.x?** 0.2.0 carries breaking changes — `backend.name: vllm` now means
+> a managed `vllm serve` (the in-process engine is gone), run directories use a new record
+> schema and 0.1.x stores are refused, and `task.params.demos` is required. See
+> [CHANGELOG](CHANGELOG.md).
+
 Smoke-test the install before touching data: this built-in `demo_shapes` task generates its own
 PNGs (no dataset, no GPU), so the whole loop runs wherever you have an endpoint. The config
 points at a local server; `export EYAS_API_KEY` with your key and point `base_url` at any
@@ -199,11 +204,13 @@ uv run eyas run --config quickstart_textvqa_opro.yaml
 Each run writes a self-contained run directory under `outputs/<run.name>/<timestamp>` by default,
 holding
 `result.json` (best prompt, history, cost), `checkpoint.json`, and `status.json` (live phase /
-round / cost). One config, two backend shapes: keep `backend.name: openai` for any
-OpenAI-compatible endpoint (`uv pip install "eyas[api]"`), or switch it to `vllm` for a
-supervised local `vllm serve` on your own GPU (`uv pip install "eyas[vllm]"`, the
-recommended default for own-GPU runs); the config's two
-lines `base_url` and `api_key_env` are the whole connection to your model. No endpoint yet?
+round / cost). One config, two serving shapes: keep `backend.name: openai` and point
+`base_url` / `api_key_env` at any OpenAI-compatible endpoint (`uv pip install "eyas[api]"`), or
+switch it to `vllm` for a supervised local `vllm serve` on your own GPU
+(`uv pip install "eyas[vllm]"`, the recommended default for own-GPU runs) — in that shape the
+config names the local checkpoint (`model_path`) and an explicit memory fraction
+(`gpu_memory_utilization`, required, no default; declared fractions sharing one device must sum
+to ≤ 0.95, checked at assembly before any serve launches). No endpoint yet?
 The [guided tour](docs/tutorials/guided-tour.md) executes the complete loop on a built-in
 synthetic task: zero downloads, zero keys, zero GPU.
 
