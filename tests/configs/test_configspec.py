@@ -43,19 +43,6 @@ _ROOT = Path(__file__).resolve().parents[2]
 _GOLDEN = _ROOT / "tests" / "goldens" / "configspec"
 SPEC_DIR = _ROOT / "src" / "eyas" / "spec"
 
-DATASETS = {"gsm8k", "pets", "sroie", "cub", "textvqa", "nextqa", "mixed"}
-METHODS = {
-    "raw",
-    "cot",
-    "hill_climb",
-    "evoprompt",
-    "opro",
-    "ape",
-    "protegi",
-    "spo",
-    "gepa",
-}
-
 #: representative cells kept as full readable JSON (one per assembly branch);
 #: the same list scripts/gen_configspec_goldens.py regenerates
 FEATURE_CELLS = (
@@ -79,15 +66,15 @@ _MANIFEST_HEADER = (
 _DATA_LINE = re.compile(rf"^[0-9a-f]{{{len(cell_digest({}))}}}  [^ ]+$")
 
 
-def _parse_cell_file(stem: str) -> tuple[str, str, str | None]:
+def _parse_cell_file(stem: str, spec) -> tuple[str, str, str | None]:
     parts = stem.split("_")
     ds, parts = parts[0], parts[1:]
-    assert ds in DATASETS, stem
+    assert ds in spec.datasets, stem
     variant = None
     if parts[-1] == "openai":
         variant, parts = "openai", parts[:-1]
     method = "_".join(parts)
-    assert method in METHODS, stem
+    assert method in spec.methods, stem
     return ds, method, variant
 
 
@@ -153,7 +140,7 @@ def test_load_spec_without_argument_reads_the_same_spec() -> None:
 
 @pytest.mark.parametrize("stem", FEATURE_CELLS)
 def test_feature_cells_full_equality(spec, stem: str) -> None:
-    dataset, method, variant = _parse_cell_file(stem)
+    dataset, method, variant = _parse_cell_file(stem, spec)
     assembled = cell_config(spec, dataset, method, variant)
     expected = json.loads((_GOLDEN / "cells" / f"{stem}.json").read_text(encoding="utf-8"))
     assert assembled == expected, f"feature cell {stem} drifted from the assembly"
@@ -163,8 +150,8 @@ def test_assembled_cells_pass_the_runtime_validator(spec, tmp_path) -> None:
     # the strict loader (required sections + plugin imports) accepts every cell
     import yaml
 
-    for dataset in sorted(DATASETS):
-        for method in sorted(METHODS):
+    for dataset in sorted(spec.datasets):
+        for method in sorted(spec.methods):
             cfg = cell_config(spec, dataset, method)
             path = tmp_path / f"{dataset}_{method}.yaml"
             path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
@@ -199,7 +186,7 @@ def test_judge_follows_method_family_and_board_kind(spec) -> None:
     assert cell_config(spec, "cub", "cot")["judge"]["params"]["variant"] == "cot"
     assert cell_config(spec, "pets", "protegi")["judge"]["params"] == {"variant": "default"}
     # rule-scored boards never carry a judge, whatever the method
-    for method in sorted(METHODS):
+    for method in sorted(spec.methods):
         for ds in ("sroie", "textvqa", "gsm8k"):
             assert "judge" not in cell_config(spec, ds, method), f"{ds}/{method}"
 

@@ -522,7 +522,7 @@ Everything in §1-§11 is implemented as written: the strategies
 registries, the managed loop, the typed checkpoint/resume path, and the config spec
 `src/eyas/spec/` (package data, shipped with every install — the assembled
 `<ds>/<method>` cells plus the benchmark spec `src/eyas/spec/benchmark.yaml`:
-7 tags × 6 datasets × every method in the axis; published results in
+every tag × every dataset × every method in the axis; published results in
 `docs/08-bench-benchmark.md`). The contract tests under `tests/` are the executable
 form of this document.
 

@@ -12,9 +12,10 @@ import pytest
 from eyas.tasks.math_qa import MathQaTask
 from eyas.tasks.video_mcq import VideoMcqTask
 from tests.support.spec_cells import cell
+from tests.support.spec_cells import spec as shipped_spec
 
 _TASK = {"math_qa": MathQaTask, "video_mcq": VideoMcqTask}
-_METHODS = ("raw", "cot", "hill_climb", "evoprompt", "opro", "ape", "protegi", "spo", "gepa")
+_METHODS = tuple(shipped_spec().methods)
 BOARDS = {
     "gsm8k": (
         "math_qa",

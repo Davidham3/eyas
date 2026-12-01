@@ -6,6 +6,7 @@ import re
 import pytest
 
 from tests.support.spec_cells import cell, cell_id, shipped_cells
+from tests.support.spec_cells import spec as shipped_spec
 
 _MIXED = [(cell_id(ds, m, v), cell(ds, m, v)) for ds, m, v in shipped_cells() if ds == "mixed"]
 
@@ -14,17 +15,7 @@ def test_all_methods_shipped():
     methods = {
         cell_id(ds, m, v).removeprefix("mixed_") for ds, m, v in shipped_cells() if ds == "mixed"
     }
-    assert methods == {
-        "raw",
-        "cot",
-        "evoprompt",
-        "hill_climb",
-        "opro",
-        "ape",
-        "protegi",
-        "spo",
-        "gepa",
-    }
+    assert methods == set(shipped_spec().methods)
 
 
 @pytest.mark.parametrize("cell_id,cfg", _MIXED)

@@ -1,6 +1,6 @@
 """benchmark.yaml contract tests for the packaged spec (zero GPU, zero data files).
 
-The published benchmark matrix (7 model tags x 6 open datasets x the method
+The published benchmark matrix (the tag axis x the dataset axis x the method
 axis) ships as ONE spec expanded by ``eyas sweep --spec`` — cell bases are
 assembled from the packaged spec (golden parity pinned by tests/configs/test_configspec.py),
 no per-cell YAMLs exist. These tests bind the expansion end-to-end so the spec
@@ -39,9 +39,18 @@ from tests.support.spec_cells import serve_image_cap
 _ROOT = Path(__file__).resolve().parents[2]
 SPEC_DIR = _ROOT / "src" / "eyas" / "spec"
 
-MODELS = ("q2b", "q4b", "q9b", "ivl2b", "ivl4b", "ivl8b", "q38b")
-DATASETS = ("pets", "cub", "sroie", "textvqa", "gsm8k", "nextqa")
-METHODS = ("raw", "cot", "hill_climb", "evoprompt", "opro", "ape", "protegi", "spo", "gepa")
+_SPEC = load_spec(SPEC_DIR)
+_AXES = benchmark_axes_spec(_SPEC)
+_CELLS = benchmark_cells(_SPEC)
+_BY_NAME = dict(_CELLS)
+
+# Axis rosters are read from the spec, never restated: a new tag, dataset or
+# method expands here with no test edit. The per-value facts below stay
+# explicit, and test_axis_facts_cover_every_value fails when an expanded value
+# lacks one instead of silently skipping its assertions.
+MODELS = tuple(v.name for v in _AXES.axes["tag"])
+DATASETS = tuple(v.name for v in _AXES.axes["dataset"])
+METHODS = tuple(v.name for v in _AXES.axes["method"])
 PLACEHOLDER_PATHS = {
     "q2b": "/path/to/Qwen3.5-2B",
     "q4b": "/path/to/Qwen3.5-4B",
@@ -69,11 +78,6 @@ ANCHOR = {
     "video_mcq": VideoMcqTask.default_prompt,
 }
 
-_SPEC = load_spec(SPEC_DIR)
-_AXES = benchmark_axes_spec(_SPEC)
-_CELLS = benchmark_cells(_SPEC)
-_BY_NAME = dict(_CELLS)
-
 
 def _split_name(name: str) -> tuple[str, str, str]:
     stem = name.removeprefix("matrix_")
@@ -87,6 +91,14 @@ def _split_name(name: str) -> tuple[str, str, str]:
 def test_matrix_family_complete():
     assert len(_CELLS) == len(MODELS) * len(DATASETS) * len(METHODS)
     assert len(_BY_NAME) == len(_CELLS)  # run-name uniqueness (expander also guards)
+
+
+def test_axis_facts_cover_every_value():
+    """Every axis value needs its explicit per-value facts: a bare axis
+    expansion fails here instead of silently skipping the assertions below."""
+    assert set(PLACEHOLDER_PATHS) == set(MODELS)
+    assert set(SHAPE_OF) == set(DATASETS)
+    assert set(TRAIN_N) == set(DATASETS)
 
 
 def test_matrix_binds_every_cell():

@@ -1,6 +1,6 @@
 # The published benchmark matrix (E2: cell bases are assembled from the
 # spec shipped inside the eyas package (src/eyas/spec), no per-cell YAMLs
-# exist). 7 model tags x 6 open datasets x every method in the axis,
+# exist). The tag axis x the dataset axis x the method axis,
 # expanded by `eyas sweep --spec src/eyas/spec/benchmark.yaml`. One sweep
 # cell set (one engine, one cell per method): filter one tag + one dataset and pin the
 # seed with --set:
