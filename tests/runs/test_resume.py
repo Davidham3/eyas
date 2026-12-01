@@ -397,6 +397,26 @@ def _fixture_for(
         mock = _gen_mock
         n_checkpoints, gen_replay, budget_kind = 2, True, "bandit"
         state_keys = {"beam", "offspring", "arm_order", "seen", "round_idx", "phase"}
+    elif name == "gepa":
+        # seed-eval + one reflection/child-eval round = two checkpoints; the
+        # second iteration's reflection replays the same instruction (dedup →
+        # no round), so the crash after checkpoint #2 lands mid-reflection
+        config = config_cls(iterations=2, minibatch_size=2)
+        mock = _gen_mock
+        n_checkpoints, gen_replay = 2, True
+        state_keys = {
+            "pool",
+            "iteration",
+            "phase",
+            "pending_ids",
+            "pending_parent",
+            "pending_child",
+            "parent_scores",
+            "parent_eval_attempts",
+            "shuffled",
+            "epoch",
+            "cursor",
+        }
     elif name == "spo":
         # the OvO challenger loop: seed-eval + two voting items-rounds
         # checkpoints; the closing full-split pass is skipped on the 2-sample
