@@ -2,7 +2,7 @@
 
 **What you'll learn:** every section of a real run config, what the strategy and the managed loop each do per round, and how two methods share one task and one backend.
 
-[Getting started](getting-started.md) ran the docs' flagship story with one config: the TextVQA × OPRO profile, printed there in inline form as `quickstart_textvqa_opro.yaml`. Small enough to read whole, real enough to be the file behind published numbers, and the best place to see the anatomy of an Eyas run. (Repository checkouts can regenerate the same config from
+[Getting started](getting-started.md) ran the docs' flagship story with one config: the TextVQA × OPRO profile, printed there in inline form as `tutorial_textvqa_opro.yaml`. Small enough to read whole, real enough to be the file behind published numbers, and the best place to see the anatomy of an Eyas run. (Repository checkouts can regenerate the same config from
 [`src/eyas/spec`](../../src/eyas/spec) with `uv run eyas gen-configs --cell textvqa/opro --variant openai` — a developer path; the spec stays the source.)
 
 ## The config, piece by piece
@@ -11,7 +11,7 @@
 # The textvqa/opro openai cell in inline form. Repository checkouts export the same file:
 #   uv run eyas gen-configs --cell textvqa/opro --variant openai
 run:
-  name: quickstart_textvqa_opro_openai
+  name: tutorial_textvqa_opro_openai
   seed: 42
   final_eval:
     split: test
@@ -19,8 +19,8 @@ run:
 task:
   name: vqa
   params:
-    data_dir: datasets/quickstart/textvqa/data
-    images_dir: datasets/quickstart/textvqa/images
+    data_dir: datasets/tutorial/textvqa/data
+    images_dir: datasets/tutorial/textvqa/images
     demos:
       n_shots: 0
 
@@ -80,18 +80,18 @@ The story runs baseline first, then the search. Same endpoint, same splits, one 
 swap (the baseline clears OPRO's `params`; `raw` takes none):
 
 ```bash
-uv run eyas run --config quickstart_textvqa_opro.yaml --set strategy.name=raw --set strategy.params={}
-uv run eyas run --config quickstart_textvqa_opro.yaml
+uv run eyas run --config tutorial_textvqa_opro.yaml --set strategy.name=raw --set strategy.params={}
+uv run eyas run --config tutorial_textvqa_opro.yaml
 ```
 
 ## A real search loop: hill climbing
 
 Same task, same data, same endpoint: copy the story config and swap only the strategy
-section (with the quickstart data built and an endpoint wired, per
+section (with the tutorial data built and an endpoint wired, per
 [Getting started](getting-started.md)):
 
 ```bash
-cp quickstart_textvqa_opro.yaml your_hill_climb.yaml
+cp tutorial_textvqa_opro.yaml your_hill_climb.yaml
 ```
 
 Repository checkouts can instead start from the generated cell:
@@ -176,7 +176,7 @@ round 4/400: 32 reqs in 1.23s eta≈0.00s
 - `0.77s`: what that round really took (`history[].elapsed_sec`, the same round's loop clock).
 - `eta≈1.88s`: mean completed-round duration × rounds left under the horizon (the method's own declared round count when it is smaller than the ceiling, else `run.max_steps`). When no round has a measured duration (a fresh attempt, or a resumed run whose status carries no round timing), it reads `eta≈n/a`: no projection is fabricated from zero measurements.
 
-Everything finer lives in the run dir: `status.json` is the live machine-readable state (phase, round cursor, cost, cache hits/misses, rejections), `framework.log` holds the same lines with timestamp, level and logger, and `trace.jsonl` the per-request record when `run.trace: true`. Two knobs widen the view without leaving the terminal:
+Everything finer lives in the run dir: `status.json` is the live machine-readable state (phase, round cursor, cost, cache hits/misses, rejections), `framework.log` holds the same lines with timestamp, level and logger, `trace.jsonl` the per-request record when `run.trace: true`, and `profile.jsonl` the per-phase timing record when `EYAS_PROFILE=1` (epoch + monotonic stamps, so it joins an external GPU sampler on `epoch`). Two knobs widen the view without leaving the terminal:
 
 ```bash
 # every phase visible: planner rejections, record-store hit/miss, prefetch batches

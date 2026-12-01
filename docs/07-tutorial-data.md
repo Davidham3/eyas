@@ -1,14 +1,11 @@
-# Quickstart protocol tier (Pets / SROIE / CUB / TextVQA)
+# Tutorial data layer (mini splits)
 
-> The **out-of-the-box protocol tier**: four open datasets, the same method
-> contracts, budgets and judging protocol the bench board runs at full scale, on
-> the mini splits (σ≈3 percentage points (pp)) with one model (Qwen3.5-9B). This
-> page documents the tier — its datasets, seed prompts, method profiles and
-> reproduction commands — not its results.
->
-> **Where the numbers live.** The effect scoreboard is
-> [the bench board](08-bench-benchmark.md), where every published accuracy figure
-> is a current-engine measurement. This page publishes no result tables.
+> The tutorial layer builds the mini-split datasets used by the tutorials and the
+> out-of-the-box smoke path: open datasets, the same task contracts, seed prompts,
+> budgets and judging protocol the bench board runs at full scale, at a size that
+> downloads and runs quickly with one model (Qwen3.5-9B). It is a **data layer, not
+> a measurement tier** — it publishes no result tables. Every accuracy figure this
+> repo publishes is a bench-board measurement ([docs/08](08-bench-benchmark.md)).
 >
 > The transport audit that authorized the engine migration (40/40 byte-identical
 > greedy outputs across the two serving paths, Qwen3.5-2B, vllm 0.29.0, temperature
@@ -18,7 +15,7 @@
 ## 1. Datasets and tasks
 
 Data is built by `eyas prepare` (shipped in the package as `eyas.prepare`) into
-`datasets/quickstart/<ds>/`
+`datasets/tutorial/<ds>/`
 (download channels: HF direct → hf-mirror → ModelScope, with automatic fallback via
 `--source auto`; `--dataset` is required: pick the datasets explicitly, `all`
 builds all six). pets / cub use a **within-group multiple-choice** protocol: choices
@@ -26,11 +23,7 @@ is the class list within the group the sample belongs to (not the full class poo
 with splits built per group (`McqTask` grouped-sampling semantics); sroie follows the
 KIE protocol (zero judge, rule-based scoring).
 
-The quickstart tier covers the **four benchmark columns** below at mini-split
-scale. The prepare script and the config family additionally ship cells that are
-not quickstart columns; they join the bench board at bench scale only (docs/08).
-
-**Quickstart-tier columns:**
+**Four mini-split columns used by the tutorials:**
 
 | Dataset | Source | Task | Groups and choices | train / test | Primary metric |
 | --- | --- | --- | --- | --- | --- |
@@ -39,9 +32,8 @@ not quickstart columns; they join the bench board at bench scale only (docs/08).
 | sroie | SROIE receipts | kie entity extraction | single group; four fields company / address / date / total | 100 / 100 | field_acc (aux strict_acc / char_sim) |
 | textvqa | TextVQA scene-text QA (`lmms-lab/TextVQA`, labeled-val slice) | vqa open-ended answering | none — no variants exist for open-ended QA (identity protocol); VQAv2 soft accuracy `min(1, eq/3)` over 10 human answers, zero judge | 100 / 100 | accuracy |
 
-**Additional shipped cells** (no quickstart column; bench-scale splits and
-results in docs/08; the train/test figures here are the script's quickstart-tier
-defaults, not the bench splits):
+**Additional datasets built by the same recipe** (bench-scale splits and results in
+docs/08; the train/test figures here are the script's mini-split defaults):
 
 | Dataset | Source | Task | Groups and choices | train / test | Primary metric |
 | --- | --- | --- | --- | --- | --- |
@@ -76,8 +68,7 @@ methods):
   list), and because `VqaTask` parses the **first non-empty line** as the answer, the
   CoT cell adopts an answer-first contract (short phrase on line 1, optional
   justification after), a deliberate deviation from the MCQ CoT cells, which may
-  reason before the letter. textvqa is a full column (8 methods × seeds
-  42/43/44 on the bench board); the demo-path strategies (ape / opro) render each
+  reason before the letter. The demo-path strategies (ape / opro) render each
   demo's `question` natively, and label-bucket signals take the single-bucket
   degenerate path.
 
@@ -91,8 +82,8 @@ vllm engine profile is `enforce_eager + prefix_caching off +
 max_num_batched_tokens 16384 + max_num_seqs 512` (`model_path` parameterized,
 placeholder inside the config).
 
-- **Method profiles**: 8 methods (sroie as 6) × seeds {42, 43, 44}.
-  hill_climb 3 rounds × per_parent 2,
+- **Method profiles**: the shipped method set (`src/eyas/spec/methods.yaml`) ×
+  seeds {42, 43, 44}. hill_climb 3 rounds × per_parent 2,
   opro 4 rounds, evoprompt 3 rounds (GA: the official N_P=10 initial pool ships
   in the config as 10 curated `strategy.seeds` prompts, bench cells inheriting
   them verbatim; an evoprompt GA cell whose pool holds < 2 distinct prompts is
@@ -111,15 +102,15 @@ placeholder inside the config).
   n // samples_per_eval`). The shipped bench cells are correct by construction:
   the 14 cells on the 248-sample sroie/textvqa splits pin `8×31 = 248` exactly
   (the matrix spec's bandit combos), the cub 261 /
-  pets 296 cells keep the official `8×32` (256 fits whole). The four quickstart cells are sized to
-  their toy splits by the configurator:
+  pets 296 cells keep the official `8×32` (256 fits whole). The tutorial cells
+  for the four mini-split columns are sized to those splits by the configurator:
   `eval_rounds=8` stays (paper structure) and
   `samples_per_eval = floor(n/8)`: pets `9` (74), cub `13` (110), sroie `12`
   and textvqa `12` (100), so all eight configured pulls serve full windows and
   the split tail (2/6/4/4) is never consumed (docs/baselines-fidelity.md §4.5
-  D7/D8). The quickstart bases' budget block is inherited into every bench-scale
+  D7/D8). The tutorial bases' budget block is inherited into every bench-scale
   cell through the matrix spec's base template, and the spec's bandit combos pin
-  the bench caps explicitly (`32`/`32`/`31`/`31`), so toy-sized caps can never leak
+  the bench caps explicitly (`32`/`32`/`31`/`31`), so mini-sized caps can never leak
   into the bench cells (bound in `tests/configs/test_matrix_configs.py`).
 - **Cost accounting**: wall / request count incl. the judge channel / input tokens.
   Request counts cover
@@ -131,9 +122,9 @@ placeholder inside the config).
   *(resume)* and their accuracies are exact (record-store replay). Every bench
   table carries these cost lines per cell (docs/08 §4).
 
-Sweep order (the shipped 8-method set; sroie as its 6-method subset): raw →
-cot → evoprompt → hill_climb → opro → protegi → spo → ape. The full-scale
-benchmark (larger splits, model columns, cost frontier) lives in docs/08.
+The sweep expands the spec's method axis. The walkthrough below spells out one
+pets sweep; the bench board ([docs/08](08-bench-benchmark.md)) covers the
+full-scale matrix.
 
 ## 3. spo notes
 
@@ -146,28 +137,26 @@ generate channel's compare tier; the bench board runs the same implementation.
 
 ```bash
 uv sync --extra vllm                # or --extra api
-# The quickstart cells need the four columns; --dataset is required (no default build).
+# The tutorial columns need the four datasets; --dataset is required (no default build).
 uv run --extra prepare eyas prepare --dataset both --source auto   # pets + sroie
 uv run --extra prepare eyas prepare --dataset cub --source auto
 uv run --extra prepare eyas prepare --dataset textvqa --source auto
-# --dataset all additionally builds the bench-only gsm8k / nextqa cells (docs/08);
+# --dataset all additionally builds gsm8k / nextqa (docs/08);
 # nextqa requires the user-supplied clip pack via --nextqa-videos (see below).
-# data lands in datasets/quickstart/<ds>/{data,images}/; point each config's model_path
+# data lands in datasets/tutorial/<ds>/{data,images}/; point each config's model_path
 # (or, for the OpenAI arm, base_url / model) at a local Qwen3.5-9B
 
 # A single run is the quickest smoke test — the cell assembles from the packaged spec
-# (its directory is not read by the aggregator):
+# (the tutorial cell writes outputs/tutorial_pets_raw/<stamp>):
 uv run eyas run --cell pets/raw --set run.seed=42
-uv run eyas report --run outputs/quickstart_pets_raw/<stamp> --format md
+uv run eyas report --run outputs/tutorial_pets_raw/<stamp> --format md
 
-# One sweep per dataset × seed, written into the stems the script reads:
-# <outputs-root>/qs_<ds>_s<seed>/NN-<run.name>.
-# Sweep takes files, so export the cell grid first (gitignored GENERATED YAMLs,
-# rendered from the same spec the assembled runs ride); then the block below —
-# pets / seed 42 — repeats for <ds> in pets, cub, sroie, textvqa and <seed> in
-# 42 43 44 (sroie has six methods — drop opro and ape).
+# One tutorial sweep per dataset × seed. Sweep takes files, so export the cell grid
+# first (gitignored GENERATED YAMLs, rendered from the same spec the cell runs ride);
+# then the block below — pets / seed 42 — repeats for <ds> in pets, cub, sroie,
+# textvqa and <seed> in 42 43 44.
 uv run eyas gen-configs
-uv run eyas sweep --output-root outputs/qs_pets_s42 --set run.seed=42 \
+uv run eyas sweep --output-root outputs/tutorial_pets_s42 --set run.seed=42 \
   --config configs/generated/pets_raw.yaml \
   --config configs/generated/pets_cot.yaml \
   --config configs/generated/pets_evoprompt.yaml \
@@ -176,10 +165,11 @@ uv run eyas sweep --output-root outputs/qs_pets_s42 --set run.seed=42 \
   --config configs/generated/pets_protegi.yaml \
   --config configs/generated/pets_spo.yaml \
   --config configs/generated/pets_ape.yaml
-uv run python scripts/aggregate_bench_results.py quickstart-effect --dataset pets
-uv run python scripts/aggregate_bench_results.py quickstart-cost
 ```
 
+- Published numbers are regenerated from bench runs, not from tutorial runs:
+  `uv run python scripts/aggregate_bench_results.py bench-effect --sweep <board family> --tags q2b,q9b`
+  (see the [bench board](08-bench-benchmark.md) header).
 - OpenAI-arm variants: the `<ds>/<method>` cells' `openai` variant
   (`<ds>` ∈ {pets, cub, sroie}, methods raw/cot; the openai arm's `base_url` / `api_key_env` point at
   any OpenAI-compatible endpoint; rendering is left to the server), written to their own
@@ -202,10 +192,10 @@ uv run python scripts/aggregate_bench_results.py quickstart-cost
 
 ## 5. Known boundaries
 
-- The quickstart tier is single model (Qwen3.5-9B) × single budget tier × 3 seeds
-  on mini splits (σ≈3 pp). The model-size, second-family and full-split coverage
-  lives in [the bench board](08-bench-benchmark.md); the columns it does not yet
-  cover are listed there in §5.
+- The tutorial layer is a single model (Qwen3.5-9B) × single budget tier × 3 seeds
+  on mini splits, built to learn the CLI. The model-size, second-family and
+  full-split coverage lives in [the bench board](08-bench-benchmark.md); the
+  columns it does not yet cover are listed there in §5.
 - Cost accounting is current: every bench table carries per-cell cost lines on the
   build carrying judge-channel billing (`Cost.judge_*` from `Verdict.usage`,
   token totals from response usage; `report` surfaces `judge_reqs` / `in_tok` /
@@ -221,8 +211,8 @@ uv run python scripts/aggregate_bench_results.py quickstart-cost
 ## Read next
 
 - The [bench board](08-bench-benchmark.md): the current-engine scoreboard (full
-  splits, model columns, cost frontier) this protocol tier is the entry point to.
-- [Reproducing the benchmark](tutorials/benchmark.md): the hands-on path through this
-  protocol.
+  splits, model columns, cost frontier).
+- [Reproducing the benchmark](tutorials/benchmark.md): the hands-on path through
+  the bench protocol.
 - [Baseline fidelity](baselines-fidelity.md): paper conformance of every published
   baseline, plus the engine-migration audit.

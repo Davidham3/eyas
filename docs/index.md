@@ -18,7 +18,7 @@ Four problems come with the territory of running an optimization loop on real mu
 
 - **The loop never meets your deployment.** Optimizers get exercised against one hosted API, production runs a self-hosted engine, and the results have to be re-earned across the bridge. *Here:* one config runs both shapes, a supervised local vLLM serve or any OpenAI-compatible endpoint, and the engine migration that swapped the in-process path for the managed serve was gated on a transport audit: 40/40 byte-identical greedy outputs ([baseline fidelity §6](baselines-fidelity.md)).
 
-- **Images and video are second-class citizens.** Loops designed for text bolt media on afterwards, so a picture task inherits half the scheduling and none of the accounting. *Here:* image, video and mixed-modality tasks are first-class in the task registry: the published tables carry fine-grained image classification, receipt field extraction, scene-text QA and video QA, and a locally synthesized mix of seven per-sample passage/image/clip combinations is smoke-verified end to end per combination on a scripted in-repo backend (scope note in the [quickstart protocol tier](07-quickstart-benchmark.md): it is not a benchmark column), all under one config, one render order and one cost ledger ([Data and models](datasets.md)).
+- **Images and video are second-class citizens.** Loops designed for text bolt media on afterwards, so a picture task inherits half the scheduling and none of the accounting. *Here:* image, video and mixed-modality tasks are first-class in the task registry: the published tables carry fine-grained image classification, receipt field extraction, scene-text QA and video QA, and a locally synthesized mix of seven per-sample passage/image/clip combinations is smoke-verified end to end per combination on a scripted in-repo backend (scope note in the [tutorial data layer](07-tutorial-data.md): it is not a benchmark column), all under one config, one render order and one cost ledger ([Data and models](datasets.md)).
 
 - **There is no comparable public record.** Published improvements are usually single-seed on private protocols, a headline "+20%" no outsider can check, with no two methods measured the same way. *Here:* a public scoreboard built to be argued with: 6 datasets × 8 methods × 3 seeds on the current engine (two model columns published, more pending), every cell mean ± σ over the fixed seeds 42/43/44, tables machine-regenerated from the run directories, plus a per-method paper-conformance record ([bench benchmark](08-bench-benchmark.md), [baseline fidelity](baselines-fidelity.md)).
 
@@ -76,7 +76,7 @@ No weights were touched: the search rewrote the prompt, and the held-out gain ab
 
 The repo also ships runnable starter packages under `examples/`: `strategy_skeleton/` is the copy-and-rename kit for writing a new method (used by the custom-method tutorial), `plugin_backend/` a working out-of-tree backend registration.
 
-The design notes document the architecture behind the tutorials: the [contract-driven design](10-architecture.md) is the authoritative reference, and the [bench benchmark](08-bench-benchmark.md) is the **current-engine effect scoreboard** (6 open datasets × 8 strategies × 3 seeds, two model columns published, more pending), machine-regenerated from the runs, with per-cell cost profiles. The [quickstart benchmark](07-quickstart-benchmark.md) documents the out-of-the-box protocol tier, and [baseline fidelity](baselines-fidelity.md) records how faithfully each published baseline matches its paper plus the engine-migration audit.
+The design notes document the architecture behind the tutorials: the [contract-driven design](10-architecture.md) is the authoritative reference, and the [bench benchmark](08-bench-benchmark.md) is the **current-engine effect scoreboard** (6 open datasets × 8 strategies × 3 seeds, two model columns published, more pending), machine-regenerated from the runs, with per-cell cost profiles. The [tutorial data layer](07-tutorial-data.md) documents the mini-split data recipe the tutorials build on (it publishes no results; the scoreboard is docs/08's), and [baseline fidelity](baselines-fidelity.md) records how faithfully each published baseline matches its paper plus the engine-migration audit.
 
 ## License
 
@@ -103,7 +103,7 @@ tutorials/benchmark
 methods
 datasets
 baselines-fidelity
-07-quickstart-benchmark
+07-tutorial-data
 08-bench-benchmark
 10-architecture
 ```

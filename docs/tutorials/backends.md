@@ -91,7 +91,7 @@ backend:
 
 `api_key_env` names an environment variable holding the key: the backend fails fast at startup if it is unset, so secrets never land in configs or git. `extra_body` is the escape hatch for provider-specific request fields.
 
-The fastest end-to-end path onto your own endpoint is the [Getting started](getting-started.md) config: save `quickstart_textvqa_opro.yaml`, keep its `openai` backend section, fill `base_url`/`model`, and export the key named in `api_key_env`. Per-machine values can ride `--set` (`--set backend.params.base_url=...`, `--set backend.params.model=...`). Repository checkouts also have the docs story's single-pass baseline pre-wired as the `textvqa/raw` cell's `openai` variant: `uv run eyas run --cell textvqa/raw --variant openai`, or `uv run eyas gen-configs --cell textvqa/raw --variant openai` to export it as a file (developer path).
+The fastest end-to-end path onto your own endpoint is the [Getting started](getting-started.md) config: save `tutorial_textvqa_opro.yaml`, keep its `openai` backend section, fill `base_url`/`model`, and export the key named in `api_key_env`. Per-machine values can ride `--set` (`--set backend.params.base_url=...`, `--set backend.params.model=...`). Repository checkouts also have the docs story's single-pass baseline pre-wired as the `textvqa/raw` cell's `openai` variant: `uv run eyas run --cell textvqa/raw --variant openai`, or `uv run eyas gen-configs --cell textvqa/raw --variant openai` to export it as a file (developer path).
 
 ## Role routing: named backends per tier
 
@@ -182,6 +182,7 @@ All knobs below are read from the process environment; unset means the listed de
 | `EYAS_BATCH_WATCH_INTERVAL_SEC` | `30` | Poll interval of the zero-progress guard. |
 | `EYAS_BATCH_PROGRESS_MIN_INTERVAL_SEC` | `60` | Time backstop for `[batch.progress]` heartbeats on batches of ≥500 requests: besides every 500th completion, a heartbeat is forced when this many seconds passed since the last one. `<=0` disables the backstop (pure count throttling). |
 | `EYAS_MAX_INFLIGHT` | unset (config value) | Overrides `backend.params.max_inflight` for the inference backends without editing the config. Must be an integer ≥ 1; invalid values fail fast. |
+| `EYAS_PROFILE` | unset | `1` turns on the phase profiler: each run appends epoch- and monotonic-stamped spans (`optimizer_step`, `eval_collect` / `eval_generate` / `eval_judge` / `eval_finalize`, `eval_round`, `final_eval`, `serve_launch`) to `<run_dir>/profile.jsonl`. Join it with a 1 Hz GPU sampler on `epoch` via `scripts/analyze_gpu_profile.py`. |
 | `EYAS_LOG_LEVEL` | `INFO` | Framework log level: `DEBUG` / `INFO` / `WARNING` / `ERROR` (case-insensitive); invalid values fail fast. `DEBUG` opens the phase-breadcrumb inventory (`[loop]`, `[eval]`, `[planner]`, `[prefetch]`, ...). |
 | `EYAS_DATASET_ROOT` (fallback `DATASET_ROOT`) | unset | Root directory for named-dataset path resolution when a task config omits explicit `data_dir` / `images_dir`; `EYAS_DATASET_ROOT` wins over `DATASET_ROOT`. Explicit config paths always win over both. |
 

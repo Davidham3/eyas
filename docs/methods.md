@@ -56,7 +56,7 @@ right call: on the bench 9B pets and textvqa columns the optimizer cells sit wit
 
 **What it does:** one-shot **forward induction**: sample input→output demonstrations, ask the model to induce the instruction they follow, clean and dedup the candidates, score the whole pool, keep the best ([APE, ICLR 2023](https://arxiv.org/abs/2211.01910); registered deviations incl. pool size: [fidelity §4.2](baselines-fidelity.md#42-ape--iclr-2023-zhou-et-al)).
 
-**When to use:** a single cheap proposal round when you have demonstration samples to induce from: one round, one pool. The quickstart tier skips sroie for this method (induction needs demo questions); bench-scale cells run it in the KIE single-bucket degenerate path.
+**When to use:** a single cheap proposal round when you have demonstration samples to induce from: one round, one pool. On KIE it runs in the single-bucket degenerate path (induction needs demo questions).
 
 **Evidence (TextVQA):**
 
@@ -66,7 +66,7 @@ right call: on the bench 9B pets and textvqa columns the optimizer cells sit wit
 
 **What it does:** trajectory-guided search: keep an (instruction, score) history, show its best entries in ascending order inside a meta-prompt, and have the model propose the next candidates from that trajectory ([OPRO, ICLR 2024](https://arxiv.org/abs/2309.03409); registered deviations incl. cap and K: [fidelity §4.3](baselines-fidelity.md#43-opro--iclr-2024-yang-et-al)).
 
-**When to use:** when a competent optimizer model is available to read the trajectory, and the win channel is instruction *wording*; it posts the best bench sroie 9B cell (+7.7 pp) and a solid TextVQA cell (+4.3 pp). The quickstart tier skips sroie for it, for the same demo-question reason as `ape`; bench-scale cells run it in the single-bucket degenerate path.
+**When to use:** when a competent optimizer model is available to read the trajectory, and the win channel is instruction *wording*; it posts the best bench sroie 9B cell (+7.7 pp) and a solid TextVQA cell (+4.3 pp). On KIE it runs in the single-bucket degenerate path, for the same demo-question reason as `ape`.
 
 **Evidence (TextVQA):**
 
@@ -124,6 +124,6 @@ A strategy declares its evaluation semantics, and the assembly check ([design no
 
 - [Getting started](tutorials/getting-started.md): the `opro` card above, walked end to end on TextVQA with your own endpoint.
 - [Custom optimization methods](tutorials/custom-method.md): the ~100-line path to a ninth strategy.
-- [Quickstart protocol tier](07-quickstart-benchmark.md): the mini-split protocol behind the cells.
+- [Tutorial data layer](07-tutorial-data.md): the mini-split data recipe the tutorials build on (no results live there).
 - [Bench benchmark](08-bench-benchmark.md): the current-engine scoreboard behind every evidence line on this page.
 - [Baseline fidelity](baselines-fidelity.md): per-method paper-conformance tables and registered deviations.

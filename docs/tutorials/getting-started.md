@@ -41,11 +41,11 @@ The story task is TextVQA, scene-text visual question answering, scored rule-bas
 uv run eyas prepare --dataset textvqa
 ```
 
-Honest size note: this streams the labeled validation split of `lmms-lab/TextVQA` (3 parquet shards of ~310 MB each with embedded images, measured ~7 min at 2.2 MB/s via the public mirror) and writes out only the sampled slice: seeded train 100 / val 30 / test 100 questions land under `datasets/quickstart/textvqa/`, with zero image overlap across splits.
+Honest size note: this streams the labeled validation split of `lmms-lab/TextVQA` (3 parquet shards of ~310 MB each with embedded images, measured ~7 min at 2.2 MB/s via the public mirror) and writes out only the sampled slice: seeded train 100 / val 30 / test 100 questions land under `datasets/tutorial/textvqa/`, with zero image overlap across splits.
 
 ## 3. The config — the whole secret is two lines
 
-Save this as `quickstart_textvqa_opro.yaml`. It is the story cell (TextVQA × OPRO, rounds=4)
+Save this as `tutorial_textvqa_opro.yaml`. It is the story cell (TextVQA × OPRO, rounds=4)
 in inline form; a repository checkout can regenerate the same file from `src/eyas/spec` with
 `uv run eyas gen-configs --cell textvqa/opro --variant openai` (developer path — the spec stays the
 source). `base_url`/`model` are placeholders: point them at your endpoint via
@@ -54,7 +54,7 @@ environment variable named in `api_key_env`).
 
 ```yaml
 run:
-  name: quickstart_textvqa_opro_openai
+  name: tutorial_textvqa_opro_openai
   seed: 42
   final_eval:
     split: test
@@ -62,8 +62,8 @@ run:
 task:
   name: vqa
   params:
-    data_dir: datasets/quickstart/textvqa/data
-    images_dir: datasets/quickstart/textvqa/images
+    data_dir: datasets/tutorial/textvqa/data
+    images_dir: datasets/tutorial/textvqa/images
     demos:
       n_shots: 0
 
@@ -106,13 +106,13 @@ endpoint, same splits, one strategy swap (`--set strategy.params={}` clears OPRO
 knob, which `raw` does not take):
 
 ```bash
-uv run eyas run --config quickstart_textvqa_opro.yaml --set strategy.name=raw --set strategy.params={}
+uv run eyas run --config tutorial_textvqa_opro.yaml --set strategy.name=raw --set strategy.params={}
 ```
 
 Then the optimization:
 
 ```bash
-uv run eyas run --config quickstart_textvqa_opro.yaml
+uv run eyas run --config tutorial_textvqa_opro.yaml
 ```
 
 Each run writes a self-contained run directory under `outputs/<run.name>/<timestamp>/` (`result.json`, `checkpoint.json`, `status.json`, `framework.log`).

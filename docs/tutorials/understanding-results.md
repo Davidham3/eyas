@@ -15,8 +15,25 @@ outputs/tutorial_shapes_hc/20261117-173941/
 ├── framework.log      # full-format log (the console shows the bare lines)
 ├── cache/
 │   └── eyas.sqlite    # per-sample evaluation records (SQLite, WAL)
-└── trace.jsonl        # every request/response (only with run.trace: true)
+├── trace.jsonl        # every request/response (only with run.trace: true)
+└── profile.jsonl      # per-phase timing (only with EYAS_PROFILE=1)
 ```
+
+`profile.jsonl` is one JSON line per phase span (`optimizer_step`, `eval_collect`,
+`eval_generate`, `eval_judge`, `eval_finalize`, `eval_round`, `final_eval`,
+`serve_launch`, plus `cell_start` / `cell_end`). Each row carries `ts` (epoch
+seconds), `mono`, `start` / `end` and `duration_s`; the phase-specific counters
+(hit/miss, requests, evaluations) ride the same row. To attribute idle GPU time,
+run a 1 Hz sampler next to the job (the DLC entries write `gpu_util.csv` with an
+`epoch` prefix) and point the analyzer at the job directory:
+
+```bash
+uv run python scripts/analyze_gpu_profile.py --run-dir outputs/<batch>
+```
+
+It reports the idle fraction, the longest idle windows with the phase each one
+overlaps, and a per-phase utilization table. Runs without `profile.jsonl` fall
+back to `trace.jsonl` `llm_batch` windows as the busy map.
 
 A `artifacts/` subdirectory joins the listing only when a strategy emits cross-strategy artifacts. The stamp is `%Y%m%d-%H%M%S`; a same-second collision appends `-2`, `-3`, ...
 

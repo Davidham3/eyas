@@ -144,12 +144,12 @@ Build the exact splits the story config points at:
 uv run eyas prepare --dataset textvqa
 ```
 
-Write `quickstart_textvqa_opro.yaml` — the experiment is the YAML, and the whole connection to
+Write `tutorial_textvqa_opro.yaml` — the experiment is the YAML, and the whole connection to
 your model is two lines:
 
 ```yaml
 run:
-  name: quickstart_textvqa_opro
+  name: tutorial_textvqa_opro
   seed: 42
   final_eval:
     split: test
@@ -157,8 +157,8 @@ run:
 task:
   name: vqa
   params:
-    data_dir: datasets/quickstart/textvqa/data
-    images_dir: datasets/quickstart/textvqa/images
+    data_dir: datasets/tutorial/textvqa/data
+    images_dir: datasets/tutorial/textvqa/images
     demos:
       n_shots: 0
 
@@ -191,7 +191,7 @@ strategy:
 Then run it:
 
 ```bash
-uv run eyas run --config quickstart_textvqa_opro.yaml
+uv run eyas run --config tutorial_textvqa_opro.yaml
 ```
 
 Each run writes a self-contained run directory under `outputs/<run.name>/<timestamp>` by default,
@@ -224,7 +224,7 @@ from where the datasets were built — after `uv run eyas prepare --dataset both
 throughout if `eyas` is already on your PATH — an activated venv, or a plain install.)
 The address inventory is
 the [bench board](docs/08-bench-benchmark.md) (plus the
-[quickstart protocol tier](docs/07-quickstart-benchmark.md) for the mini-split cells);
+[tutorial data layer](docs/07-tutorial-data.md) for the mini-split cells);
 `eyas gen-configs` exports a cell's exact effective YAML when you want to edit it.
 
 Working on Eyas itself — a repo checkout with `uv sync` and the `configs/`,
@@ -260,8 +260,9 @@ The docs site lives in [`docs/`](docs/index.md) (build:
 [inference backends](docs/tutorials/backends.md),
 [reproducing the benchmark](docs/tutorials/benchmark.md). Runnable starter packages live in
 [`examples/`](examples/). The [contract-driven design](docs/10-architecture.md) is the
-authoritative architecture reference; the benchmark protocols are
-[docs/07](docs/07-quickstart-benchmark.md) and [docs/08](docs/08-bench-benchmark.md), and the
+authoritative architecture reference; the benchmark protocol is
+[the bench board](docs/08-bench-benchmark.md), the mini-split data recipe is
+[the tutorial data layer](docs/07-tutorial-data.md), and the
 per-method conformance contract is [baseline fidelity](docs/baselines-fidelity.md).
 
 ## Data, models and provenance

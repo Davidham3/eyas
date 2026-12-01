@@ -2,10 +2,10 @@
 
 > Protocol + reproduction doc, and the **current-engine effect scoreboard**: every
 > accuracy figure this repo publishes for 0.2.0 is emitted from the run set in §4 by
-> `scripts/aggregate_bench_results.py`. The quickstart benchmark (docs/07) documents
-> the out-of-the-box protocol tier; this doc covers the **headline benchmark** built
-> on top of it, addressing that tier's documented limits (mini splits, σ≈3 percentage
-> points (pp), a single model, and a single budget tier).
+> `scripts/aggregate_bench_results.py`. The tutorial data layer (docs/07) documents
+> the mini-split recipe the tutorials use; this doc covers the **headline benchmark**
+> built on top of it, addressing the mini splits' documented limits (small samples,
+> a single model, and a single budget tier).
 >
 > **One engine per board.** The 0.2.0 engine runs `backend.name: vllm` as a
 > supervised `vllm serve` behind the OpenAI-compatible client. This doc publishes
@@ -42,17 +42,18 @@
 >
 > The `--tags` restriction is required because this run family measured only the two
 > columns it publishes.
-> The cells run full-scale splits, the quickstart
+> The cells run full-scale splits, the shipped
 > method contracts (hyperparameters, budgets, judging protocol) at bench scale,
 > every cell rendering its own Hugging Face chat template (`hf_template` profile),
 > and all 8 methods on every
 > dataset, including the generative-demo pair (ape / opro) on sroie: the
-> single-bucket degenerate label path on KIE (the docs/07 textvqa precedent),
+> single-bucket degenerate label path on KIE (the identity-protocol precedent of
+> the open-ended textvqa cells),
 > publishing like any other cell.
 
 ## 1. Full-scale datasets (`datasets/bench/`; gitignored)
 
-Built with the same recipe as quickstart (`eyas prepare`, shipped in the package as
+Built with the same `eyas prepare` recipe as the tutorial splits (shipped in the package as
 `eyas.prepare`), only the
 split knobs change:
 
@@ -78,7 +79,7 @@ uv run --extra prepare eyas prepare \
     --gsm8k-train-n 248 --gsm8k-val-n 128 --gsm8k-test-n 250
 ```
 
-The split-size flags are explicit on every command: the script's quickstart
+The split-size flags are explicit on every command: the script's mini-split
 defaults (100/30/100) are NOT the bench splits, and the published bandit cells
 pin `8×31 = 248` on the 248-sample train splits; a tree built at the defaults
 fails fast at run time.
@@ -86,20 +87,20 @@ fails fast at run time.
 The upstream source of each dataset, and its separate terms, are listed in
 [Data and models](datasets.md); nothing is redistributed by this repository.
 
-| dataset | split (train/val/test) | vs quickstart | notes |
+| dataset | split (train/val/test) | mini-split (train/test) | notes |
 | --- | --- | --- | --- |
 | pets | 296 / 148 / 1110 | 74/111 | 37 breeds, ≤30 images/label on test; σ(test)≈1.5pp |
-| cub | 261 / 87 / 522 | 110/220 | 15 family groups / 87 species (families with ≥4 species with ≥10 imgs); grouped-MCQ protocol as in quickstart |
+| cub | 261 / 87 / 522 | 110/220 | 15 family groups / 87 species (families with ≥4 species with ≥10 imgs); same grouped-MCQ protocol as the mini splits |
 | sroie | 248 / 128 / 250 | 100/100 | full available pool (626 receipts); test = 250, the complete upstream test split |
 | textvqa | 248 / 128 / 250 | 100/100 | same labeled-val slice source, enlarged to the bench-scale budget tier |
 | nextqa | 248 / 128 / 250 | — | video MCQ: one clip per sample (32 frames), one QA picked per video from the pooled official CSVs; clips come from the 6.5 GB NExT-QA pack (2.6 GB extracted, gitignored, never committed); σ(test)≈2.6pp |
 | gsm8k | 248 / 128 / 250 | — | text-only numeric math QA (official `main` config; val carved out of the train split); one final answer, rule-scored; σ(test)≈2.6pp |
 
-nextqa / gsm8k have no quickstart twin: both joined the matrix at bench scale only
-(the `--dataset all` path builds all six).
+nextqa / gsm8k have no mini-split tutorial column: both joined the matrix at bench
+scale only (the `--dataset all` path builds all six).
 
 sroie note: the loader now pools the upstream test split as well (full-scale requirement);
-quickstart slices are unchanged on disk (not rebuilt).
+the tutorial slices are unchanged on disk (not rebuilt).
 
 ## 2. Config matrix (one spec in the repo)
 
@@ -108,10 +109,10 @@ The published cells are ONE spec, `src/eyas/spec/benchmark.yaml`, expanded by
 assembled from the config spec, no base files read). No per-cell YAMLs exist:
 each run directory persists its effective config and the spec content hash
 (`run_config.json`), so the spec + the run dirs are the reproducibility record.
-A cell's base is exactly the assembled quickstart cell of the same
+A cell's base is exactly the assembled tutorial cell of the same
 dataset+method, so every cell inherits its
 method's exact assembly contract (hyperparameters, protocols, budgets, judges)
-verbatim: **this board differs from the quickstart tier only by data scale and
+verbatim: **this board differs from the tutorial splits only by data scale and
 model size.** The expansion is bound by
 contract tests (`tests/configs/test_matrix_configs.py`: 336 cells across the six boards, registry binding,
 run identity, placeholder paths, InternVL load traits, bandit caps, curated
@@ -130,7 +131,7 @@ pools) and golden-parity to the published wave (`tests/configs/test_configspec.p
   exact cells the retired base-swap combos produced; golden parity proved it);
   two combos pin the bandit eval caps to the published bench plan (32/32/31/31).
 
-`run.seed` 43/44 via `--set run.seed=NN` (quickstart seed convention); `run.trace:
+`run.seed` 43/44 via `--set run.seed=NN` (the published seed convention); `run.trace:
 true` is the spec's global `set`.
 
 Run dirs: `outputs/matrix_<tag>_<ds>_s<seed>/NN-<run.name>/` (sweep layout, cache =

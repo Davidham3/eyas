@@ -46,7 +46,7 @@ RUN: dict[str, str] = {
     # guided-tour §8's export half: gen-configs assembles two published cells into
     # the gitignored tmp/ — zero GPU, zero data, executed verbatim (the GENERATED
     # header + why-notes rendering is the live contract)
-    "README#4": "the published-cells quickstart preview: --cell assembles from the packaged spec and --dry-run executes nothing (zero GPU, zero data, no run dir)",
+    "README#4": "the published-cells address preview: --cell assembles from the packaged spec and --dry-run executes nothing (zero GPU, zero data, no run dir)",
     "guided-tour#0": "§1 heredoc writes the tour's tutorial_shapes.yaml in the CWD (the later tour commands consume it)",
     "guided-tour#8": "gen-configs export of pets raw+cot cells to gitignored tmp/ + GENERATED header check",
 }
@@ -62,7 +62,7 @@ SKIP: dict[str, str] = {
     "getting-started#2": "downloads TextVQA images + user-supplied OpenAI endpoint; config shape pinned by tests/configs/test_configs.py, story numbers from the recorded fresh OpenAI-endpoint run on the page",
     "getting-started#3": "downloads TextVQA images + user-supplied OpenAI endpoint; config shape pinned by tests/configs/test_configs.py, story numbers from the recorded fresh OpenAI-endpoint run on the page",
     "first-optimization#0": "the inline story config needs TextVQA data + a user-supplied OpenAI endpoint; the same two commands are classified at getting-started#2/#3 and the config shape is pinned by tests/configs/test_configs.py",
-    "first-optimization#1": "cp of the reader's quickstart_textvqa_opro.yaml to a reader-authored your_hill_climb.yaml (walkthrough placeholder, not a tree artifact)",
+    "first-optimization#1": "cp of the reader's tutorial_textvqa_opro.yaml to a reader-authored your_hill_climb.yaml (walkthrough placeholder, not a tree artifact)",
     "first-optimization#2": "your_hill_climb.yaml: placeholder authored during the walkthrough (needs endpoint + TextVQA data)",
     "first-optimization#3": "DEBUG/status example over the placeholder your_hill_climb.yaml",
     "custom-method#0": "rs_demo.yaml is reader-authored in the custom-method tutorial; the shipped equivalent (examples/strategy_skeleton) is pytest-gated there",
@@ -70,10 +70,11 @@ SKIP: dict[str, str] = {
     "understanding-results#0": "exp.yaml: placeholder; --resume fidelity is pinned by tests/runs/test_resume.py",
     "understanding-results#1": "exp.yaml: placeholder; --set semantics are pinned by tests/configs/test_runtime_plugins.py",
     "understanding-results#2": "illustrative run-dir path from a user's own outputs/",
+    "understanding-results#3": "analyzer over a recorded batch dir; parser/attribution pinned by tests/observability/test_profile.py",
     "benchmark#0": "installs the vllm/prepare extras and downloads datasets — CI jobs do this on the GPU tier only",
-    "benchmark#1": "quickstart cell needs model weights + dataset (GPU tier)",
-    "benchmark#2": "same GPU-tier config as benchmark#1",
-    "benchmark#3": "gen-configs export + sweep over GPU-tier cells",
+    "benchmark#1": "bench cell needs model weights + the bench dataset (GPU tier)",
+    "benchmark#2": "the seed-43 replicate: same GPU-tier run as benchmark#1",
+    "benchmark#3": "gen-configs export + sweep over GPU-tier bench cells",
     "benchmark#4": "benchmark-spec sweep: GPU-tier assembled cells + real weights path via --set",
     "benchmark#5": "reports over outputs/ produced by benchmark#1..4 (GPU tier)",
     "guided-tour#5": "reads the run dirs produced by guided-tour#1/#4 (cross-block state); the multi-run report shape is pinned by tests/engine/test_runtime.py and the pasted table comes from a real stub-server execution",

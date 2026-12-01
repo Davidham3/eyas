@@ -21,7 +21,7 @@ them (one client per role), and the demos a task declares (one declared source p
   escape hatch), and a closing full-split pass over every accepted candidate. Per-sample
   scores and feedback come from the durable record store, so subset rounds stay
   budget-accounted and checkpoint/resume works unchanged. Shipped as a `methods.yaml`
-  method (quickstart cells, the benchmark spec's `method` axis, golden-pinned) and registered
+  method (tutorial cells, the benchmark spec's `method` axis, golden-pinned) and registered
   as a built-in strategy; its board results land with the next re-baseline.
 - **Managed local serving**: `backend.name: vllm` now launches a supervised `vllm serve`
   process on your own GPU and talks HTTP to it, through the same client path as any
