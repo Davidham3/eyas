@@ -108,7 +108,7 @@ def test_containment_mixed_case_span_count():
 
 
 def test_match_prediction_last_position_wins_over_length():
-    # real quickstart trace shape: the response enumerates candidate breed definitions
+    # real tutorial trace shape: the response enumerates candidate breed definitions
     # first (longer choice names appear there) and answers only at the end - last position wins.
     choices = ["Abyssinian", "British Shorthair", "Sphynx"]
     cot = (

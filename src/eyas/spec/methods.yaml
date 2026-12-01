@@ -89,7 +89,7 @@ methods:
       runs the bandit selector — a flat budget is only the paper's opt-in
       "Unif" comparator — so this method switches the budget section to bandit
       with the paper's UCB knobs. samples_per_eval is a split fact: the
-      quickstart toys pin floor(n/8) per cells/, the bench-scale combo caps fit
+      tutorial splits pin floor(n/8) per cells/, the bench-scale combo caps fit
       the published splits (see benchmark.yaml combos).
     strategy: { name: protegi, params: { beam_size: 4, n_gradients: 4, rounds: 3 } }
     budget: { name: bandit, params: { eval_rounds: 8, c: 2.0, keep_top: 0.5 } }

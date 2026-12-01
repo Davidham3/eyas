@@ -9,8 +9,8 @@ handful of deliberately readable representative cells.
 
 what: re-derives, from the packaged spec (``src/eyas/spec``),
 
-  * ``tests/goldens/configspec/quickstart.sha256`` — one ``<digest>  <cell_id>``
-    line per shipped quickstart cell (the ``shipped_cells()`` surface), sorted
+  * ``tests/goldens/configspec/tutorial.sha256`` — one ``<digest>  <cell_id>``
+    line per shipped tutorial cell (the ``shipped_cells()`` surface), sorted
     by cell id;
   * ``tests/goldens/configspec/benchmark.sha256`` — one ``<digest>  <run_name>``
     line per benchmark-matrix cell, in expansion order (the axis declaration
@@ -68,10 +68,10 @@ READABLE_CELLS = (
 
 def _manifest_lines() -> dict[str, list[str]]:
     """``{manifest filename: data lines}`` recomputed from the spec."""
-    quickstart = sorted((cell_id(*c), cell_digest(cell(*c))) for c in shipped_cells())
+    tutorial = sorted((cell_id(*c), cell_digest(cell(*c))) for c in shipped_cells())
     benchmark = [(name, cell_digest(cfg)) for name, cfg in benchmark_cells(spec())]
     return {
-        "quickstart.sha256": [f"{digest}  {cid}" for cid, digest in quickstart],
+        "tutorial.sha256": [f"{digest}  {cid}" for cid, digest in tutorial],
         "benchmark.sha256": [f"{digest}  {run_name}" for run_name, digest in benchmark],
     }
 

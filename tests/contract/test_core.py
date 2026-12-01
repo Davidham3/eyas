@@ -232,7 +232,7 @@ def test_cot_default_fallback_seed_renders_through_base_prompt():
     strat = _cot_strategy(CotConfig(base_prompt="BASE", cot_suffix="SUF"))
     state = strat.init([Prompt(ToyMCQ.default_prompt)])
     assert [p.text for p in state.candidates] == ["BASE SUF"]
-    # an empty suffix leaves the base text verbatim (the shipped quickstart shape)
+    # an empty suffix leaves the base text verbatim (the shipped tutorial shape)
     strat = _cot_strategy(CotConfig(base_prompt="BASE", cot_suffix=""))
     state = strat.init([Prompt(ToyMCQ.default_prompt)])
     assert [p.text for p in state.candidates] == ["BASE"]

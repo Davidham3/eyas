@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Quickstart dataset preparation: Oxford-IIIT-Pets (grouped MCQ) + SROIE (KIE)
+"""Tutorial dataset preparation: Oxford-IIIT-Pets (grouped MCQ) + SROIE (KIE)
 + TextVQA (open-ended VQA) + GSM8K (numeric math QA) + NExT-QA (video MCQ) download
 and conversion to the eyas format.
 
-Outputs (default datasets/quickstart/, already gitignored)::
+Outputs (default datasets/tutorial/, already gitignored)::
 
     pets/
     ├── data/{cat,dog}_{train,val,test}.json   # McqTask grouped format: [{"filename", "label"}]
@@ -76,13 +76,13 @@ Sampling (fixed --seed, deterministic output):
 
 Usage::
 
-    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_quickstart_data.py --dataset both       # pets + sroie (--dataset is required — no silent partial build)
-    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_quickstart_data.py --dataset all        # all six; needs --nextqa-videos
-    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_quickstart_data.py --dataset sroie
-    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_quickstart_data.py --dataset cub
-    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_quickstart_data.py --dataset textvqa
-    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_quickstart_data.py --dataset gsm8k
-    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_quickstart_data.py --dataset nextqa --nextqa-videos /path/to/NExT-QA.zip [--nextqa-annotations /path/to/nextqa/csvs]
+    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_tutorial_data.py --dataset both       # pets + sroie (--dataset is required — no silent partial build)
+    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_tutorial_data.py --dataset all        # all six; needs --nextqa-videos
+    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_tutorial_data.py --dataset sroie
+    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_tutorial_data.py --dataset cub
+    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_tutorial_data.py --dataset textvqa
+    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_tutorial_data.py --dataset gsm8k
+    uv run --with "datasets>=4" --with "pyarrow>=17" python scripts/prepare_tutorial_data.py --dataset nextqa --nextqa-videos /path/to/NExT-QA.zip [--nextqa-annotations /path/to/nextqa/csvs]
 """
 
 from __future__ import annotations
@@ -283,7 +283,7 @@ def _load_pets_modelscope() -> Loader:
         raise RuntimeError(
             "modelscope is not installed: rerun with "
             'uv run --with "datasets>=4" --with "pyarrow>=17" --with modelscope '
-            "python scripts/prepare_quickstart_data.py ..."
+            "python scripts/prepare_tutorial_data.py ..."
         ) from exc
     raw = MsDataset.load("modelscope/OxfordPets")
     pools: dict[str, list[dict[str, Any]]] = {}
@@ -1353,7 +1353,7 @@ def main(argv: list[str] | None = None) -> int:
         help="which dataset(s) to build (required — no silent partial build); "
         "both = pets + sroie, all = all six (needs --nextqa-videos)",
     )
-    parser.add_argument("--output-root", type=Path, default=Path("datasets/quickstart"))
+    parser.add_argument("--output-root", type=Path, default=Path("datasets/tutorial"))
     parser.add_argument(
         "--source", choices=("auto", "hf", "hf-mirror", "modelscope"), default="auto"
     )

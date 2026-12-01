@@ -1,4 +1,4 @@
-"""Structural contract for the two new quickstart boards (GSM8K text math QA,
+"""Structural contract for the two new tutorial boards (GSM8K text math QA,
 NExT-QA video MCQ).
 
 Each board ships the same method cells as the image/text boards, so the cell

@@ -1,5 +1,5 @@
 # Per-dataset identity: kind (the gate for method task_patch/judge sections),
-# the quickstart task section, the bench-scale directory overrides consumed by
+# the tutorial task section, the bench-scale directory overrides consumed by
 # benchmark.yaml's dataset axis, and the dataset-owned prompt assets (raw seed
 # pins, cot base prompts, EvoPrompt N_P=10 pools, SPO complete templates).
 datasets:
@@ -7,15 +7,15 @@ datasets:
     kind: mcq
     why: |-
       mcq breed board (McqTask, rule-scored letter match). train_per_group=0
-      disables the default per-group train cap: the quickstart toy split stays
+      disables the default per-group train cap: the tutorial split stays
       whole. The MCQ selection boards add an LLM judge; the variant is owned
       by the method family (methods.yaml).
     task:
       name: mcq
       params:
         dataset: pets
-        data_dir: datasets/quickstart/pets/data
-        images_dir: datasets/quickstart/pets/images
+        data_dir: datasets/tutorial/pets/data
+        images_dir: datasets/tutorial/pets/images
         train_per_group: 0
         demos:
           n_shots: 0
@@ -62,8 +62,8 @@ datasets:
       name: mcq
       params:
         dataset: cub
-        data_dir: datasets/quickstart/cub/data
-        images_dir: datasets/quickstart/cub/images
+        data_dir: datasets/tutorial/cub/data
+        images_dir: datasets/tutorial/cub/images
         train_per_group: 0
         demos:
           n_shots: 0
@@ -110,7 +110,7 @@ datasets:
     task:
       name: kie
       params:
-        data_dir: datasets/quickstart/sroie/data
+        data_dir: datasets/tutorial/sroie/data
         demos:
           n_shots: 0
     bench:
@@ -162,8 +162,8 @@ datasets:
     task:
       name: vqa
       params:
-        data_dir: datasets/quickstart/textvqa/data
-        images_dir: datasets/quickstart/textvqa/images
+        data_dir: datasets/tutorial/textvqa/data
+        images_dir: datasets/tutorial/textvqa/images
         demos:
           n_shots: 0
     bench:
@@ -205,7 +205,7 @@ datasets:
     task:
       name: math_qa
       params:
-        data_dir: datasets/quickstart/gsm8k/data
+        data_dir: datasets/tutorial/gsm8k/data
         demos:
           n_shots: 0
     bench:
@@ -256,8 +256,8 @@ datasets:
     task:
       name: video_mcq
       params:
-        data_dir: datasets/quickstart/nextqa/data
-        videos_dir: datasets/quickstart/nextqa/videos
+        data_dir: datasets/tutorial/nextqa/data
+        videos_dir: datasets/tutorial/nextqa/videos
         demos:
           n_shots: 0
     bench:
@@ -299,7 +299,7 @@ datasets:
       Mixed-modality MCQ (MixedMcqTask): one split, seven per-sample modality
       compositions — passage -> images -> clips -> instruction/question/choices
       render order, so a marker the sample lacks simply vanishes from the
-      instruction. Quickstart and bench share datasets/bench/mixed (no bench
+      instruction. Tutorial and bench share datasets/bench/mixed (no bench
       override). The pool is written for this board rather than copied from
       NExT-QA: no entry may name a modality a sample lacks.
     task:

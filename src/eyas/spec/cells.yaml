@@ -4,44 +4,44 @@
 # and per-cell mirror exceptions.
 cells:
   pets/protegi:
-    why: 'quickstart toy split n=74: the bandit selector pins samples_per_eval=9 = floor(74/8) so
+    why: 'tutorial split n=74: the bandit selector pins samples_per_eval=9 = floor(74/8) so
       all 8 configured pulls serve real windows (eval_rounds stays 8 — paper structure).'
     set:
       budget.params.samples_per_eval: 9
   cub/protegi:
-    why: 'quickstart toy split n=110: the bandit selector pins samples_per_eval=13 = floor(110/8)
+    why: 'tutorial split n=110: the bandit selector pins samples_per_eval=13 = floor(110/8)
       so all 8 configured pulls serve real windows (eval_rounds stays 8 — paper structure).'
     set:
       budget.params.samples_per_eval: 13
   sroie/protegi:
-    why: 'quickstart toy split n=100: the bandit selector pins samples_per_eval=12 = floor(100/8)
+    why: 'tutorial split n=100: the bandit selector pins samples_per_eval=12 = floor(100/8)
       so all 8 configured pulls serve real windows (eval_rounds stays 8 — paper structure).'
     set:
       budget.params.samples_per_eval: 12
   textvqa/protegi:
-    why: 'quickstart toy split n=100: the bandit selector pins samples_per_eval=12 = floor(100/8)
+    why: 'tutorial split n=100: the bandit selector pins samples_per_eval=12 = floor(100/8)
       so all 8 configured pulls serve real windows (eval_rounds stays 8 — paper structure).'
     set:
       budget.params.samples_per_eval: 12
   gsm8k/protegi:
-    why: 'quickstart toy split n=100: the bandit selector pins samples_per_eval=12 = floor(100/8)
+    why: 'tutorial split n=100: the bandit selector pins samples_per_eval=12 = floor(100/8)
       so all 8 configured pulls serve real windows (eval_rounds stays 8 — paper structure).'
     set:
       budget.params.samples_per_eval: 12
   nextqa/protegi:
-    why: 'quickstart toy split n=100: the bandit selector pins samples_per_eval=12 = floor(100/8)
+    why: 'tutorial split n=100: the bandit selector pins samples_per_eval=12 = floor(100/8)
       so all 8 configured pulls serve real windows (eval_rounds stays 8 — paper structure).'
     set:
       budget.params.samples_per_eval: 12
   mixed/protegi:
-    why: 'quickstart toy split n=28: the bandit selector pins samples_per_eval=3 = floor(28/8) so
+    why: 'tutorial split n=28: the bandit selector pins samples_per_eval=3 = floor(28/8) so
       all 8 configured pulls serve real windows (eval_rounds stays 8 — paper structure).'
     set:
       budget.params.samples_per_eval: 3
 variants:
   openai:
     why: |-
-      OpenAI-compatible mirror of selected quickstart cells — the E1
+      OpenAI-compatible mirror of selected tutorial cells — the E1
       backend-parity arms and the docs story profile. The backend section
       is REPLACED wholesale: this arm targets an external HTTP endpoint, so
       the managed-serve params (model_path/gpu_memory_utilization/serve_args)

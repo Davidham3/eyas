@@ -39,7 +39,7 @@
     "final_eval": {
       "split": "test"
     },
-    "name": "quickstart_mixed_cot",
+    "name": "tutorial_mixed_cot",
     "seed": 42
   },
   "strategy": {

@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser(
         "prepare",
-        help="Download and build quickstart dataset splits (own flag set: see 'eyas prepare --help')",
+        help="Download and build tutorial dataset splits (own flag set: see 'eyas prepare --help')",
     )
 
     run_p = sub.add_parser("run", help="Run one contract-driven optimization from a sectioned YAML")
@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         "--cell",
         metavar="DATASET/METHOD",
         help=(
-            "Assemble one quickstart cell from the packaged config spec and run "
+            "Assemble one tutorial cell from the packaged config spec and run "
             "it directly (no YAML file), e.g. --cell pets/raw"
         ),
     )

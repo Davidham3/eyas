@@ -1,6 +1,6 @@
 """Config spec: the committed human-authored configuration surface.
 
-``src/eyas/spec/`` is the single source for the quickstart cells and the
+``src/eyas/spec/`` is the single source for the tutorial cells and the
 benchmark matrix, shipped as package data with every install (an installed
 wheel carries the same five files — no checkout involved); per-cell YAMLs are
 not committed (generated on demand via ``eyas gen-configs``, gitignored). Five
@@ -368,7 +368,7 @@ def benchmark_axes_spec(spec: Spec) -> MatrixSpec:
 def cell_config(
     spec: Spec, dataset: str, method: str, variant: str | None = None
 ) -> dict[str, Any]:
-    """The effective config of one quickstart cell, assembled layer by layer.
+    """The effective config of one tutorial cell, assembled layer by layer.
     Byte-for-byte the dict the committed per-cell YAML carried (golden parity
     is the contract; see ``tests/configs/test_configspec.py``)."""
     if variant is not None and variant not in spec.variants:
@@ -411,7 +411,7 @@ def cell_config(
     run = config.setdefault("run", {})
     if not isinstance(run, dict):
         raise ValueError(f"defaults run section must be a mapping, got {type(run).__name__}")
-    run["name"] = f"quickstart_{dataset}_{method}" + (f"_{variant}" if variant else "")
+    run["name"] = f"tutorial_{dataset}_{method}" + (f"_{variant}" if variant else "")
     return config
 
 

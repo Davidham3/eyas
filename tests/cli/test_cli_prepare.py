@@ -1,7 +1,7 @@
 """``eyas prepare`` subcommand contract tests (zero network, zero downloads).
 
 The subcommand is a pure forwarder: the dataset-preparation parser and logic live
-in ``eyas.prepare`` (moved from ``scripts/prepare_quickstart_data.py`` so the
+in ``eyas.prepare`` (moved from ``scripts/prepare_tutorial_data.py`` so the
 capability ships with the package, not only with a repo checkout). These tests
 pin the forwarding, the missing-extra guidance, and the historical script shim.
 """
@@ -59,9 +59,9 @@ def test_prepare_main_parser_requires_dataset(monkeypatch):
         cli.main(["prepare", "--dataset", "no-such-dataset"])
 
 
-def test_historical_script_shim_delegates_to_package():
-    path = Path(__file__).resolve().parents[2] / "scripts" / "prepare_quickstart_data.py"
-    spec = importlib.util.spec_from_file_location("prepare_quickstart_shim", path)
+def test_script_shim_delegates_to_package():
+    path = Path(__file__).resolve().parents[2] / "scripts" / "prepare_tutorial_data.py"
+    spec = importlib.util.spec_from_file_location("prepare_tutorial_shim", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert module.main is sys.modules["eyas.prepare"].main

@@ -309,8 +309,8 @@ def test_protegi_configs_run_the_bandit_selector(cell_id: str, cfg: dict) -> Non
             assert isinstance(params[key], (int, float)), f"{cell_id}: {key} must be numeric"
 
 
-# Quickstart bandit cells (config is law): the
-# toy train splits hold 74 (pets) / 110 (cub) / 100 (sroie, textvqa, gsm8k,
+# Tutorial bandit cells (config is law): the
+# mini-split train splits hold 74 (pets) / 110 (cub) / 100 (sroie, textvqa, gsm8k,
 # nextqa) / 28 (mixed) samples — facts derived from the shipped
 # eyas.prepare recipe (the gsm8k/nextqa --*-train-n default is 100)
 # and the mixed-modality smoke generator (4 samples per modality combo × 7 combos),
@@ -319,10 +319,10 @@ def test_protegi_configs_run_the_bandit_selector(cell_id: str, cfg: dict) -> Non
 # (paper structure) and sizes samples_per_eval to floor(n/8): 9 / 13 / 12 / 12 / 12 / 12 / 3
 # — every configured pull lands on a full window and the split tail (2/6/4/4/4/4/4)
 # is simply never consumed (the configurator fixes the config; the runtime
-# never shrinks a configured value). The quickstart quota is the cells/
+# never shrinks a configured value). The tutorial quota is the cells/
 # exception for <ds>/protegi; bench-scale quotas are the benchmark combos
 # (bound in tests/configs/test_matrix_configs.py).
-_QUICKSTART_BANDIT_PLAN: dict[str, tuple[int, int, int]] = {
+_TUTORIAL_BANDIT_PLAN: dict[str, tuple[int, int, int]] = {
     # dataset -> (split n, eval_rounds, samples_per_eval)
     "pets": (74, 8, 9),
     "cub": (110, 8, 13),
@@ -338,25 +338,24 @@ _QUICKSTART_BANDIT_PLAN: dict[str, tuple[int, int, int]] = {
     "cell_id,cfg",
     _cells_where(
         lambda cid, cfg: (
-            _split_cell_id(cid)[0] in _QUICKSTART_BANDIT_PLAN
-            and cfg["strategy"]["name"] == "protegi"
+            _split_cell_id(cid)[0] in _TUTORIAL_BANDIT_PLAN and cfg["strategy"]["name"] == "protegi"
         )
     ),
 )
-def test_quickstart_bandit_cells_pin_the_toy_split_exact_plan(cell_id: str, cfg: dict) -> None:
-    """Each quickstart bandit cell must carry the configurator's exact floor(n/8)
-    plan for its toy split:
+def test_tutorial_bandit_cells_pin_the_toy_split_exact_plan(cell_id: str, cfg: dict) -> None:
+    """Each tutorial bandit cell must carry the configurator's exact floor(n/8)
+    plan for its mini split:
     rounds stay 8 and rounds × spe ≤ n, so all 8 configured pulls serve real
     windows under the shipped contract."""
     dataset = _split_cell_id(cell_id)[0]
-    split_n, rounds, spe = _QUICKSTART_BANDIT_PLAN[dataset]
+    split_n, rounds, spe = _TUTORIAL_BANDIT_PLAN[dataset]
     params = cfg["budget"]["params"]
     assert params["eval_rounds"] == rounds, (
         f"{cell_id}: eval_rounds must stay {rounds} (paper structure), got {params['eval_rounds']}"
     )
     assert params["samples_per_eval"] == spe, (
         f"{cell_id}: samples_per_eval must be {spe} = {split_n} // {rounds} "
-        f"(quickstart toy-split fact), "
+        f"(tutorial mini-split fact), "
         f"got {params['samples_per_eval']}"
     )
     # feasibility under the shipped contract: no configured pull starts at/after the end

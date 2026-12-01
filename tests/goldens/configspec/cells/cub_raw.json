@@ -32,7 +32,7 @@
     "final_eval": {
       "split": "test"
     },
-    "name": "quickstart_cub_raw",
+    "name": "tutorial_cub_raw",
     "seed": 42
   },
   "strategy": {
@@ -45,12 +45,12 @@
   "task": {
     "name": "mcq",
     "params": {
-      "data_dir": "datasets/quickstart/cub/data",
+      "data_dir": "datasets/tutorial/cub/data",
       "dataset": "cub",
       "demos": {
         "n_shots": 0
       },
-      "images_dir": "datasets/quickstart/cub/images",
+      "images_dir": "datasets/tutorial/cub/images",
       "train_per_group": 0
     }
   }

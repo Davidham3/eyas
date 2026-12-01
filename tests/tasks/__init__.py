@@ -1,1 +1,1 @@
-"""Task- and data-layer contracts: per-task request/parse/score semantics and the quickstart prepare scripts."""
+"""Task- and data-layer contracts: per-task request/parse/score semantics and the tutorial prepare scripts."""

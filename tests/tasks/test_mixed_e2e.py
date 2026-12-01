@@ -14,7 +14,7 @@ resolves media against ``<root>/images`` / ``<root>/videos``.
 
 Method coverage, and the two deviations from a stock run:
 
-- ``raw`` runs the shipped quickstart config untouched (non-raw rendering:
+- ``raw`` runs the shipped tutorial config untouched (non-raw rendering:
   passage parts, then images, then clips, then the query prose).
 - ``cot`` drops its ``judge`` section. The mock has no judge-side distinction
   -- ``responses=["red"]`` would be replayed as the verdict and add judge

@@ -17,7 +17,7 @@ Faithful to EvoPrompt (arXiv:2309.08532, ICLR 2024) and the official templates:
 * **Initial population** (§3.1): the full seed/artifact pool is evaluated
   FIRST, and only then truncated to the top-``popsize`` by score. The shipped
   GA cells pass the official N_P=10 pool through ``strategy.seeds`` (10 curated
-  dataset prompts; bench inherits the quickstart pool verbatim); GA with an
+  dataset prompts; bench inherits the tutorial pool verbatim); GA with an
   assembled pool of fewer than 2 distinct prompts is structurally unable to
   cross and raises at ``init`` — never at the first GA round after engine
   startup.

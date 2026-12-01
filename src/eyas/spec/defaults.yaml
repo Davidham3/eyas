@@ -1,4 +1,4 @@
-# The shared assembly skeleton: the sections every quickstart cell agrees on
+# The shared assembly skeleton: the sections every tutorial cell agrees on
 # verbatim. Measured isomorphism over the 54 vllm cells: run / protocol /
 # eval_model 54/54 identical; budget flat 47/54 (the six exceptions are all
 # protegi's bandit switch, owned by methods/); backend shape 54/54 (the ape

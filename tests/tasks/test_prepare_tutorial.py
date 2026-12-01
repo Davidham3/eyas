@@ -1,4 +1,4 @@
-"""prepare_quickstart_data conversion and sampling contract tests (zero network).
+"""prepare_tutorial_data conversion and sampling contract tests (zero network).
 
 Covers: SROIE BIO -> entity aggregation (multi-segment merge / orphan I- / all-O),
 stratified sampling (fixed-seed determinism / disjoint exclude / per_label quota /

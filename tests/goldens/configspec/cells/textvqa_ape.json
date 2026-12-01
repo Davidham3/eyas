@@ -34,7 +34,7 @@
     "final_eval": {
       "split": "test"
     },
-    "name": "quickstart_textvqa_ape",
+    "name": "tutorial_textvqa_ape",
     "seed": 42
   },
   "strategy": {
@@ -44,11 +44,11 @@
   "task": {
     "name": "vqa",
     "params": {
-      "data_dir": "datasets/quickstart/textvqa/data",
+      "data_dir": "datasets/tutorial/textvqa/data",
       "demos": {
         "n_shots": 0
       },
-      "images_dir": "datasets/quickstart/textvqa/images"
+      "images_dir": "datasets/tutorial/textvqa/images"
     }
   }
 }

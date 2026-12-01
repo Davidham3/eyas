@@ -2,7 +2,7 @@
 
 Main evidence: golden parity through digest manifests. The committed goldens
 (``tests/goldens/configspec/``) are a *derived snapshot*: two sha256 manifests
-— one ``<digest>  <id>`` line per shipped quickstart cell (sorted by cell id)
+— one ``<digest>  <id>`` line per shipped tutorial cell (sorted by cell id)
 and one per benchmark-matrix cell (in expansion order, because the axis
 declaration order is the backend-sharing contract) — plus the full readable
 JSON of a few representative cells, one per distinct assembly branch. Nothing
@@ -89,10 +89,10 @@ def spec():
     return load_spec(SPEC_DIR)
 
 
-def test_quickstart_manifest_matches_assembly(spec) -> None:
+def test_tutorial_manifest_matches_assembly(spec) -> None:
     rows = [(cell_digest(cell_config(spec, *c)), cell_id(*c)) for c in shipped_cells()]
     rows.sort(key=lambda row: row[1])  # the manifest is keyed and sorted by cell id
-    assert _manifest_rows("quickstart.sha256") == rows
+    assert _manifest_rows("tutorial.sha256") == rows
 
 
 def test_benchmark_manifest_matches_expansion(spec) -> None:
@@ -103,14 +103,14 @@ def test_benchmark_manifest_matches_expansion(spec) -> None:
 
 def test_manifest_lines_are_canonical() -> None:
     header = _MANIFEST_HEADER.splitlines()
-    for name in ("quickstart.sha256", "benchmark.sha256"):
+    for name in ("tutorial.sha256", "benchmark.sha256"):
         lines = (_GOLDEN / name).read_text(encoding="utf-8").splitlines()
         assert lines[:2] == header, f"{name}: header edited by hand"
         assert all(_DATA_LINE.match(line) for line in lines[2:] if line), f"{name}: malformed line"
 
 
-def test_quickstart_manifest_covers_shipped_surface() -> None:
-    ids = {cid for _, cid in _manifest_rows("quickstart.sha256")}
+def test_tutorial_manifest_covers_shipped_surface() -> None:
+    ids = {cid for _, cid in _manifest_rows("tutorial.sha256")}
     assert ids == {cell_id(*c) for c in shipped_cells()}
 
 
@@ -199,7 +199,7 @@ def test_prompts_and_bandit_quota_layers_compose(spec) -> None:
     evo = cell_config(spec, "pets", "evoprompt")["strategy"]
     assert evo["params"] == {"mode": "ga", "popsize": 10, "rounds": 3}
     assert len(evo["seeds"]) == 10
-    # protegi switches the budget section; cells.yaml pins the toy-split quota
+    # protegi switches the budget section; cells.yaml pins the mini-split quota
     bandit = cell_config(spec, "pets", "protegi")["budget"]
     assert bandit["name"] == "bandit"
     assert bandit["params"] == {
@@ -234,10 +234,10 @@ def test_ape_serve_cap_and_variant_backend_replacement(spec) -> None:
 
 
 def test_run_name_rule(spec) -> None:
-    assert cell_config(spec, "textvqa", "opro")["run"]["name"] == "quickstart_textvqa_opro"
+    assert cell_config(spec, "textvqa", "opro")["run"]["name"] == "tutorial_textvqa_opro"
     assert (
         cell_config(spec, "textvqa", "opro", variant="openai")["run"]["name"]
-        == "quickstart_textvqa_opro_openai"
+        == "tutorial_textvqa_opro_openai"
     )
 
 
@@ -285,7 +285,7 @@ def test_unknown_keys_and_dangling_references_fail_fast(tmp_path) -> None:
 def test_benchmark_base_features_are_retired(tmp_path) -> None:
     def rebase(name, payload):
         if name == "benchmark.yaml":
-            payload["base"] = "configs/quickstart_{dataset}_{method}.yaml"
+            payload["base"] = "configs/tutorial_{dataset}_{method}.yaml"
 
     with pytest.raises(ValueError, match="must not carry a base"):
         load_spec(_write_spec(tmp_path / "a", rebase))

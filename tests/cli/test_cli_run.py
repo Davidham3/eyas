@@ -351,7 +351,7 @@ def test_report_dispatch_prints_table(
 _SPEC_DIR = Path(__file__).resolve().parents[2] / "src" / "eyas" / "spec"
 _GOLDEN = Path(__file__).resolve().parents[2] / "tests" / "goldens" / "configspec"
 _GOLDEN_CELLS = _GOLDEN / "cells"
-_QUICKSTART_MANIFEST = _GOLDEN / "quickstart.sha256"
+_TUTORIAL_MANIFEST = _GOLDEN / "tutorial.sha256"
 
 
 def test_run_requires_exactly_one_of_config_or_cell(
@@ -391,7 +391,7 @@ def test_run_cell_assembles_config_and_stamps_spec_sha(
     assert code == 0
     assert capsys.readouterr().out == "Done: best='best' requests=0\n"
     cfg = calls.run_config
-    assert cfg["run"]["name"] == "quickstart_pets_raw"
+    assert cfg["run"]["name"] == "tutorial_pets_raw"
     assert cfg["task"]["name"] == "mcq"
     assert cfg["strategy"]["name"] == "raw"
     # the CLI boundary stamps provenance; --set still applies on top
@@ -589,9 +589,9 @@ def test_gen_configs_default_dump_equals_shipped_surface(tmp_path: Path) -> None
     code = main(["gen-configs", "--spec-dir", str(_SPEC_DIR), "--out", str(tmp_path)])
     assert code == 0
     files = sorted(p.stem for p in tmp_path.glob("*.yaml"))
-    # the quickstart digest manifest is the shipped-cell surface; the default
+    # the tutorial digest manifest is the shipped-cell surface; the default
     # dump must produce exactly those cells, no extras and nothing missing
-    manifest = _QUICKSTART_MANIFEST.read_text(encoding="utf-8").splitlines()
+    manifest = _TUTORIAL_MANIFEST.read_text(encoding="utf-8").splitlines()
     ids = sorted(line.split("  ", 1)[1] for line in manifest if line and not line.startswith("#"))
     assert files == ids
     # the representative cells also round-trip field for field
