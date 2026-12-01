@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """Aggregate benchmark run directories into the markdown fragments published in the docs.
 
-Single source of truth for every published benchmark number: the quickstart
-effect tables, the E1 backend-parity table and the E3 cost profile, the bench
-A/B effect + cost tables, the InternVL family tables, the README benchmark
-scoreboard, and the method cards. Stdlib only; reads
+Single source of truth for every published benchmark number: the E1
+backend-parity table, the bench A/B effect + cost tables, the InternVL family
+tables, and the README benchmark scoreboard. Stdlib only; reads
 ``result.json`` files from the sweep run-directory layout
 ``<outputs-root>/<sweep>_<dataset>_s<seed>/NN-<run.name>/`` and prints markdown
 fragments to stdout (warnings to stderr). The stems each subcommand reads
 (``eyas sweep --output-root ...`` produces the first two):
 
-* ``qs_<ds>_s<seed>`` — quickstart E2 effect and cost cells;
-* ``qs_e1_openai_<ds>_s42`` — E1 arm (the vllm arm is the plain
-  ``qs_<ds>_s42`` sweep);
+* ``qs_e1_openai_<ds>_s42`` — E1 API arm (the vllm arm is the plain
+  ``qs_<ds>_s42`` sweep recorded during the engine-migration audit);
 * ``<sweep>_<tag>_<ds>_s<seed>`` — bench / InternVL sweeps, ``--sweep`` selecting
   the family
   (default ``matrix``).
@@ -40,14 +38,11 @@ Number-extraction rules (binding):
 
 Usage examples (run from the repo root):
 
-    python scripts/aggregate_bench_results.py quickstart-effect --dataset pets
-    python scripts/aggregate_bench_results.py quickstart-cost
     python scripts/aggregate_bench_results.py e1-parity
     python scripts/aggregate_bench_results.py bench-effect --dataset sroie
     python scripts/aggregate_bench_results.py bench-effect --sweep r5 --tags q2b,q9b  # partial family
     python scripts/aggregate_bench_results.py internvl-effect --dataset pets
     python scripts/aggregate_bench_results.py headline
-    python scripts/aggregate_bench_results.py method-cards --dataset textvqa
 """
 
 from __future__ import annotations
@@ -59,7 +54,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# Quickstart + E1 parity datasets (Qwen3.5-9B only).
+# The four business datasets (E1 parity arms + the bench image/text subset).
 DATASETS = ("pets", "cub", "sroie", "textvqa")
 # Every dataset the published matrix sweeps:
 # the business four plus the video (nextqa) and math (gsm8k) sets.
@@ -74,16 +69,10 @@ PRIMARY_METRIC = {
 }
 # Published sweep order (the NN- directory prefix order of every sweep).
 METHODS = ("raw", "cot", "evoprompt", "hill_climb", "opro", "protegi", "spo", "ape")
-# sroie has no generative-prompt demos (opro/ape need demo questions): by design.
-DATASET_METHODS = {
-    ds: METHODS if ds != "sroie" else tuple(m for m in METHODS if m not in ("opro", "ape"))
-    for ds in BENCH_DATASETS
-}
-QS_MODELS = ("42", "43", "44")  # quickstart seeds
 E1_SEED = "42"  # E1 backend-parity seed
 E1_METHODS = ("raw", "cot")  # E1 arms (sweep order: raw=00, cot=01)
-# E1 columns: (column header, sweep stem). The vllm arm is the effect-table
-# seed-42 quickstart cells; the other arm is the dedicated qs_e1_* rerun
+# E1 columns: (column header, sweep stem). The vllm arm is the seed-42
+# tutorial cells; the other arm is the dedicated qs_e1_* rerun
 # sweep produced by the openai variants of the same cells
 # (eyas run --cell <ds>/raw --variant openai, ditto cot).
 E1_ARMS = (
@@ -99,10 +88,9 @@ IVL_TAGS = ("ivl2b", "ivl4b", "ivl8b")  # InternVL family columns
 BENCH_SEEDS = ("42", "43", "44")
 IVL2B_SEEDS = BENCH_SEEDS
 IVL48_SEEDS = BENCH_SEEDS
-# Every tag × dataset × seed runs 42/43/44 with all 8 methods on every dataset —
+# Every tag × dataset × seed runs 42/43/44 with all methods on every dataset —
 # including the generative-demo pair (opro/ape) on sroie (the matrix spec's
-# synthesized KIE columns), so the quickstart DATASET_METHODS whitelist does not
-# apply to bench aggregation.
+# synthesized KIE columns).
 
 
 def warn(msg: str) -> None:
@@ -210,115 +198,6 @@ def fmt_k(tokens: int) -> str:
     return f"{tokens / 1000.0:.1f}k"
 
 
-# ---------------------------------------------------------------- quickstart
-
-
-class QuickstartAgg:
-    """Quickstart effect tables and cost profile (Qwen3.5-9B, vllm arm)."""
-
-    def __init__(self, outputs_root: Path) -> None:
-        self.root = outputs_root
-
-    def cells(self, dataset: str) -> dict[str, list[dict[str, Any]]]:
-        out: dict[str, list[dict[str, Any]]] = {}
-        for method in DATASET_METHODS[dataset]:
-            runs: list[dict[str, Any]] = []
-            for seed in QS_MODELS:
-                result = load_cell(self.root, "qs", dataset, method, seed)
-                if result is None:
-                    warn(f"qs_{dataset}_s{seed}: missing cell {method}")
-                    continue
-                runs.append({"seed": seed, "result": result})
-            out[method] = runs
-        return out
-
-    def effect(self, dataset: str) -> str:
-        metric = PRIMARY_METRIC[dataset]
-        cells = self.cells(dataset)
-        means: dict[str, tuple[float, float, int]] = {}
-        for method, runs in cells.items():
-            values = [
-                cell_metric(r["result"], f"qs_{dataset}_s{r['seed']}/{method}", metric)
-                for r in runs
-            ]
-            mean, sd = aggregate(values)
-            means[method] = (mean, sd, len(values))
-        raw_mean = means["raw"][0]
-        best_method = max((m for m in means if m != "raw"), key=lambda m: means[m][0])
-        # bold = strictly best row in the table, raw included — when no
-        # optimizer beats the seed prompt, the honest highlight is raw itself
-        if raw_mean > means[best_method][0]:
-            best_method = "raw"
-        lines = [f"| Method | test {metric} | Δ vs raw (pp) |", "| --- | --- | --- |"]
-        for method in DATASET_METHODS[dataset]:
-            mean, sd, n = means[method]
-            delta = "" if method == "raw" else f"{100.0 * (mean - raw_mean):+.1f}"
-            strict = ""
-            if dataset == "sroie":
-                strict_vals = [
-                    float(r["result"]["final_eval"]["metrics"]["strict_acc"]) for r in cells[method]
-                ]
-                strict = f" (strict {statistics.fmean(strict_vals):.3f})"
-            body = fmt_frac(mean, sd) + strict
-            if method == best_method:
-                body = f"**{body}**"
-            lines.append(f"| {method} | {body} | {delta} |")
-        # Cross-seed range facts for the section preamble.
-        ranges = []
-        for method, runs in cells.items():
-            values = [cell_metric(r["result"], "range-scan", metric) for r in runs]
-            if len(values) > 1:
-                ranges.append((max(values) - min(values), method))
-        widest = max(ranges) if ranges else (0.0, "-")
-        lines.append("")
-        lines.append(f"<!-- widest cross-seed range: {100 * widest[0]:.1f}pp ({widest[1]}) -->")
-        return "\n".join(lines)
-
-    def cost(self) -> str:
-        """Cost profile: seed-42 vllm cells, format `wall / reqs+judge / input-tokens`."""
-        lines = [
-            f"| Method | {' | '.join(DATASETS)} |",
-            "| --- | " + " | ".join(["---"] * len(DATASETS)) + " |",
-        ]
-        for method in METHODS:
-            row = [f"| {method} "]
-            for dataset in DATASETS:
-                if method not in DATASET_METHODS[dataset]:
-                    row.append("| — ")
-                    continue
-                result = load_cell(self.root, "qs", dataset, method, "42")
-                if result is None:
-                    row.append("| MISSING ")
-                    continue
-                cost = result["total_cost"]
-                if cost["requests"] == 0:
-                    row.append("| *(resume)* ")
-                    continue
-                row.append(
-                    f"| {cost['wall_seconds']:.0f}s / {cost['requests']}+{cost['judge_requests']} / {fmt_k(cost['input_tokens'])} "
-                )
-            lines.append("".join(row) + "|")
-        # final_eval pass request counts (the separately accounted test pass).
-        # Report the first seed-42 cell of the dataset whose test pass was actually
-        # billed (resume-replayed cells bill zero).
-        lines.append("")
-        facts = {}
-        for ds in DATASETS:
-            for probe in ("opro", "spo", "cot", "raw"):
-                if probe not in DATASET_METHODS[ds]:
-                    continue
-                r = load_cell(self.root, "qs", ds, probe, "42")
-                if r and r["final_eval"]["cost"]["requests"] > 0:
-                    facts[ds] = (
-                        probe,
-                        r["final_eval"]["cost"]["requests"],
-                        r["final_eval"]["cost"]["judge_requests"],
-                    )
-                    break
-        lines.append(f"<!-- final_eval test pass (first billed seed-42 cell): {facts} -->")
-        return "\n".join(lines)
-
-
 # ------------------------------------------------------------------- e1 parity
 
 
@@ -326,7 +205,7 @@ def e1_cell(outputs_root: Path, sweep: str, dataset: str, method: str) -> dict[s
     """Load one E1 parity cell's result.json.
 
     Same NN-prefixed discovery convention as :func:`load_cell`, but the e1
-    sweeps' run names carry the arm suffix (``quickstart_pets_raw_openai``),
+    sweeps' run names carry the arm suffix (``tutorial_pets_raw_openai``),
     so the method is matched as a name token rather than a plain ``_raw``
     suffix. Absent sweep dir / cell stays silent — the caller emits the one
     per-missing-cell stderr line.
@@ -468,63 +347,6 @@ class BenchAgg:
         return "\n".join(lines)
 
 
-# ------------------------------------------------------------------ method cards
-
-
-def method_cards(outputs_root: Path, dataset: str) -> str:
-    """Method-card evidence lines: one per quickstart method.
-
-    A pure formatting layer over :class:`QuickstartAgg` — the same cell loading,
-    extraction rule (``final_eval.metrics``, test split) and mean ± population-σ
-    aggregation the ``quickstart-effect`` tables use, so the cards can never
-    drift from the quickstart tables. One bullet per method: primary metric with
-    n over the
-    seeds present, Δ vs the raw row in pp (raw itself carries none), and the
-    seed-42 cost summary (optimization loop billed requests + judge; the shared
-    final_eval test pass accounted separately).
-    """
-    metric = PRIMARY_METRIC[dataset]
-    cells = QuickstartAgg(outputs_root).cells(dataset)
-    cells = {m: runs for m, runs in cells.items() if runs}
-    if "raw" not in cells:
-        warn(f"qs_{dataset}: no raw baseline — no Δ anchor, emitting no cards")
-        return ""
-    means: dict[str, tuple[float, float, int]] = {}
-    for method, runs in cells.items():
-        values = [
-            cell_metric(r["result"], f"qs_{dataset}_s{r['seed']}/{method}", metric) for r in runs
-        ]
-        mean, sd = aggregate(values)
-        means[method] = (mean, sd, len(values))
-    raw_mean = means["raw"][0]
-    lines = [
-        f"<!-- method-cards {dataset}: {metric}, Qwen3.5-9B quickstart tier, "
-        f"seeds {'/'.join(QS_MODELS)}; loop cost from the seed-42 cell -->"
-    ]
-    for method in DATASET_METHODS[dataset]:
-        if method not in means:
-            continue
-        mean, sd, n = means[method]
-        line = f"- `{method}` — test {metric} {fmt_pct(mean, sd, n)}"
-        if method != "raw":
-            line += f" · Δ {100.0 * (mean - raw_mean):+.1f} pp vs raw"
-        seed42 = next((r["result"] for r in cells[method] if r["seed"] == "42"), None)
-        if seed42 is not None:
-            loop = seed42["total_cost"]
-            test = seed42["final_eval"]["cost"]
-            loop_txt = (
-                "req (resume: billed on first attempt)"
-                if loop["requests"] == 0
-                else f"req {loop['requests']} (judge {loop['judge_requests']})"
-            )
-            line += (
-                f" · cost {loop_txt}"
-                f" · test pass req {test['requests']} (judge {test['judge_requests']})"
-            )
-        lines.append(line)
-    return "\n".join(lines)
-
-
 # --------------------------------------------------------------------- headline
 
 
@@ -622,9 +444,6 @@ def main(argv: list[str] | None = None) -> int:
             "(default: the published set; use for partial run families)",
         )
 
-    p = sub.add_parser("quickstart-effect", help="per-dataset E2 tables (mean ± population σ)")
-    add_dataset(p, DATASETS)
-    p = sub.add_parser("quickstart-cost", help="E3 cost profile (seed 42)")
     sub.add_parser("e1-parity", help="E1 backend-parity table (raw/cot × 2 arms, seed 42)")
     p = sub.add_parser(
         "bench-effect",
@@ -643,27 +462,13 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("headline", help="README bench scoreboard (raw → best per model column)")
     p.add_argument("--sweep", default="matrix", help="sweep stem family (default: matrix)")
     add_tags(p)
-    p = sub.add_parser(
-        "method-cards",
-        help="per-method evidence lines (quickstart E2 tier: "
-        "mean ± population σ, Δ vs raw, seed-42 cost)",
-    )
-    add_dataset(p, DATASETS)
-
     args = parser.parse_args(argv)
     root = Path(args.outputs_root)
     if not root.is_dir():
         print(f"error: outputs root {root} not found", file=sys.stderr)
         return 2
 
-    if args.command == "quickstart-effect":
-        for ds in resolve_datasets(args.dataset, DATASETS):
-            print(f"### quickstart {ds} ({PRIMARY_METRIC[ds]})\n")
-            print(QuickstartAgg(root).effect(ds))
-            print()
-    elif args.command == "quickstart-cost":
-        print(QuickstartAgg(root).cost())
-    elif args.command == "e1-parity":
+    if args.command == "e1-parity":
         print(e1_parity(root))
     elif args.command == "bench-effect":
         agg = BenchAgg(root, family=args.sweep)
@@ -690,10 +495,6 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "headline":
         tag_filter = tuple(t for t in args.tags.split(",") if t) or None
         print(headline(root, family=args.sweep, tags=tag_filter))
-    elif args.command == "method-cards":
-        for ds in resolve_datasets(args.dataset, DATASETS):
-            print(method_cards(root, ds))
-            print()
     return 0
 
 
