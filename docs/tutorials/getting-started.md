@@ -173,5 +173,5 @@ You can still take the story exactly as written: the trace, the prompts and the 
 - [Your first optimization](first-optimization.md): dissect this page's config line by line and see what the strategy and the managed loop each do per round.
 - [Guided tour](guided-tour.md): live state, every artifact, seeds and crash recovery.
 - [Understanding results](understanding-results.md): what is inside `result.json`, how caching and resume work.
-- [Methods](../methods.md): compare the eight shipped strategies and pick one.
+- [Methods](../methods.md): compare the shipped strategies and pick one.
 - [Reproducing the benchmark](benchmark.md): the full published study.

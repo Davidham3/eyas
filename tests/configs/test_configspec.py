@@ -44,7 +44,17 @@ _GOLDEN = _ROOT / "tests" / "goldens" / "configspec"
 SPEC_DIR = _ROOT / "src" / "eyas" / "spec"
 
 DATASETS = {"gsm8k", "pets", "sroie", "cub", "textvqa", "nextqa", "mixed"}
-METHODS = {"raw", "cot", "hill_climb", "evoprompt", "opro", "ape", "protegi", "spo"}
+METHODS = {
+    "raw",
+    "cot",
+    "hill_climb",
+    "evoprompt",
+    "opro",
+    "ape",
+    "protegi",
+    "spo",
+    "gepa",
+}
 
 #: representative cells kept as full readable JSON (one per assembly branch);
 #: the same list scripts/gen_configspec_goldens.py regenerates

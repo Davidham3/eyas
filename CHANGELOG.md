@@ -6,7 +6,7 @@ All notable changes to Eyas are documented here. The format follows
 
 ## [Unreleased]
 
-Targets `0.2.0`. The loop contract and the eight published strategies' budgets are unchanged;
+Targets `0.2.0`. The loop contract and the existing strategies' budget accounting are unchanged;
 what changed is the transport underneath them (one serving path), the routing surface above
 them (one client per role), and the demos a task declares (one declared source per task).
 
@@ -20,8 +20,9 @@ them (one client per role), and the demos a task declares (one declared source p
   parsing, `strict_improvement` acceptance (with `improvement_or_equal` as a config
   escape hatch), and a closing full-split pass over every accepted candidate. Per-sample
   scores and feedback come from the durable record store, so subset rounds stay
-  budget-accounted and checkpoint/resume works unchanged. Registered as a built-in
-  strategy; it is not yet a `methods.yaml` / benchmark-board method.
+  budget-accounted and checkpoint/resume works unchanged. Shipped as a `methods.yaml`
+  method (quickstart cells, the benchmark spec's `method` axis, golden-pinned) and registered
+  as a built-in strategy; its board results land with the next re-baseline.
 - **Managed local serving**: `backend.name: vllm` now launches a supervised `vllm serve`
   process on your own GPU and talks HTTP to it, through the same client path as any
   OpenAI-compatible endpoint. The supervisor enforces a zero-GPU contract in tests, checks

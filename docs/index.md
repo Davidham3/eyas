@@ -8,7 +8,7 @@ Look at what office automation asks of a model these days: sort a warehouse phot
 
 ## Automatic prompt optimization, in one paragraph
 
-That loop has a name: **automatic prompt optimization (APO)**. Treat the prompt as the variable that gets trained, without touching the model's weights: an optimizer generates candidate prompts, every candidate is scored by the task metric on real data, whatever wins survives to seed the next round, and the cycle runs under an explicit budget of requests and tokens. The field organizes around four method families. *Rewrite-and-propose*: sample or induce candidate instructions and score the pool. *Textual gradient*: have a model write out, in words, why the current prompt failed on sampled errors, then revise the prompt in the opposite direction of that critique. *Score-trajectory*: keep the (prompt, score) history inside the optimizer's own context and have a model write the next candidate from the trajectory. *Evolution and self-play*: maintain a population that an LLM mutates and recombines, or let candidates compete in reference-free pairwise votes. These are the field's map, not one tool's taxonomy, and Eyas ships eight methods as points on it, from the `raw` measurement baseline through hill climbing to the paper methods `ape`, `protegi`, `opro`, `evoprompt` and `spo`, all on one strategy contract ([the method gallery](methods.md)). The flagship story at the bottom of this page is an `opro` run (score-trajectory), so the page's example is one of the families the map shows.
+That loop has a name: **automatic prompt optimization (APO)**. Treat the prompt as the variable that gets trained, without touching the model's weights: an optimizer generates candidate prompts, every candidate is scored by the task metric on real data, whatever wins survives to seed the next round, and the cycle runs under an explicit budget of requests and tokens. The field organizes around four method families. *Rewrite-and-propose*: sample or induce candidate instructions and score the pool. *Textual gradient*: have a model write out, in words, why the current prompt failed on sampled errors, then revise the prompt in the opposite direction of that critique. *Score-trajectory*: keep the (prompt, score) history inside the optimizer's own context and have a model write the next candidate from the trajectory. *Evolution and self-play*: maintain a population that an LLM mutates and recombines, or let candidates compete in reference-free pairwise votes. These are the field's map, not one tool's taxonomy, and Eyas ships a catalogue of methods as points on it, from the `raw` measurement baseline through hill climbing to the paper methods `ape`, `protegi`, `opro`, `evoprompt`, `spo` and `gepa`, all on one strategy contract ([the method gallery](methods.md)). The flagship story at the bottom of this page is an `opro` run (score-trajectory), so the page's example is one of the families the map shows.
 
 ## What hurts in production — and what this framework does about it
 
@@ -22,7 +22,7 @@ Four problems come with the territory of running an optimization loop on real mu
 
 - **There is no comparable public record.** Published improvements are usually single-seed on private protocols, a headline "+20%" no outsider can check, with no two methods measured the same way. *Here:* a public scoreboard built to be argued with: 6 datasets × 8 methods × 3 seeds on the current engine (two model columns published, more pending), every cell mean ± σ over the fixed seeds 42/43/44, tables machine-regenerated from the run directories, plus a per-method paper-conformance record ([bench benchmark](08-bench-benchmark.md), [baseline fidelity](baselines-fidelity.md)).
 
-## One contract, eight methods
+## One contract, many methods
 
 ```{image} _static/strategy-loop.svg
 :alt: Strategy and OptimizerLoop exchanging Decision and EvalView
@@ -30,9 +30,9 @@ Four problems come with the territory of running an optimization loop on real mu
 :width: 680px
 ```
 
-What makes those comparisons fair, and the eight methods interchangeable, is a single contract: a method is only a **strategy** whose every `step` decides *evaluate these candidates, propose these new ones, or finish with a best*; everything else (budgeting, cache-first evaluation, checkpointing, judging, cost accounting) belongs to one managed loop that all eight share, byte for byte. That is why eight methods are comparable on equal budgets, why writing a ninth is a ~100-line exercise ([methods](methods.md), [contract-driven design](10-architecture.md)), and why a run directory (per-sample records, prompts, history, bill) is self-contained enough to resume from and to audit afterwards.
+What makes those comparisons fair, and the methods interchangeable, is a single contract: a method is only a **strategy** whose every `step` decides *evaluate these candidates, propose these new ones, or finish with a best*; everything else (budgeting, cache-first evaluation, checkpointing, judging, cost accounting) belongs to one managed loop that all of them share, byte for byte. That is why the methods are comparable on equal budgets, why writing a new one is a ~100-line exercise ([methods](methods.md), [contract-driven design](10-architecture.md)), and why a run directory (per-sample records, prompts, history, bill) is self-contained enough to resume from and to audit afterwards.
 
-Five of the eight are reproduced from published SOTA prompt optimization papers — APE, OPRO, EvoPrompt, ProTeGi, SPO — each with a conformance record against the official repo pinned at commit level ([baseline fidelity](baselines-fidelity.md)). Δ is the TextVQA test gain over the seed prompt on the 0.2.0 bench board (q9b, mean over seeds 42/43/44, machine-regenerated from the run dirs); each row links its method card.
+Five of the measured methods are reproduced from published SOTA prompt optimization papers — APE, OPRO, EvoPrompt, ProTeGi, SPO — each with a conformance record against the official repo pinned at commit level ([baseline fidelity](baselines-fidelity.md)); GEPA ships as another spec method, with its conformance record and board line pending. Δ is the TextVQA test gain over the seed prompt on the 0.2.0 bench board (q9b, mean over seeds 42/43/44, machine-regenerated from the run dirs); each row links its method card.
 
 | Method | Published as | Algorithmic identity | Δ vs `raw` |
 | --- | --- | --- | --- |
@@ -55,7 +55,7 @@ TextVQA: scene-text visual question answering, rule-scored against ten human ans
 | --- | --- | --- |
 | 0.772 ± 0.002 | **0.815 ± 0.014** | +4.3 |
 
-No weights were touched: the search rewrote the prompt, and the held-out gain above is what it bought. The best cell on this column is evoprompt at 0.859 ± 0.003 (+8.7 pp); the [bench board §4](08-bench-benchmark.md) carries all eight methods, six datasets and the per-cell cost lines.
+No weights were touched: the search rewrote the prompt, and the held-out gain above is what it bought. The best cell on this column is evoprompt at 0.859 ± 0.003 (+8.7 pp); the [bench board §4](08-bench-benchmark.md) carries every measured method, six datasets and the per-cell cost lines.
 
 **Start here:** [Getting started](tutorials/getting-started.md) walks the method end to end: the three-command setup (data prep, baseline, optimization), the round-by-round trace, the before/after prompts, and the cost accounting behind the table above. No endpoint yet? The [guided tour](tutorials/guided-tour.md) executes a complete loop with zero downloads, zero keys, zero GPU.
 

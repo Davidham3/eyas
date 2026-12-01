@@ -45,10 +45,10 @@ The 9B ranking shape reproduces the pre-registered order and the 2B top group sa
 caveat. The remaining columns (4B, 27B, InternVL) are not measured on the current engine and are
 listed as pending in docs/08 §5.
 
-## Supported methods: five published SOTA baselines, three framework baselines
+## Supported methods: published SOTA baselines and framework baselines
 
-Eyas reproduces five state-of-the-art prompt optimization methods from the literature — **APE**,
-**OPRO**, **EvoPrompt**, **ProTeGi**, **SPO** — plus three framework baselines, all eight running
+Eyas reproduces state-of-the-art prompt optimization methods from the literature — **APE**,
+**OPRO**, **EvoPrompt**, **ProTeGi**, **SPO**, **GEPA** — plus the framework baselines, all running
 on one strategy contract at equal budgets. Δ is the TextVQA test gain over the seed prompt on
 the 0.2.0 bench board (q9b, mean over seeds 42/43/44, machine-regenerated from the run dirs);
 each row links its method card, and every paper method carries a conformance record against the
@@ -234,11 +234,11 @@ Working on Eyas itself — a repo checkout with `uv sync` and the `configs/`,
 
 ## What every method shares
 
-- Eight methods on one strategy contract. `raw`, `cot`, `hill_climb`, `evoprompt`, `opro`,
-  `ape`, `protegi`, `spo`: a method's algorithm identity lives only in its strategy's `step`
-  decisions; the managed loop owns every invariant (budgets, evaluation, accounting, resume).
-  That is what makes eight methods comparable on equal budgets, and writing your ninth a
-  ~100-line exercise.
+- Many methods on one strategy contract. `raw`, `cot`, `hill_climb`, `evoprompt`, `opro`,
+  `ape`, `protegi`, `spo`, `gepa`: a method's algorithm identity lives only in its strategy's
+  `step` decisions; the managed loop owns every invariant (budgets, evaluation, accounting,
+  resume). That is what makes methods comparable on equal budgets, and writing a new one
+  a ~100-line exercise.
 - Every run bills the judge channel separately (`judge_requests`) and totals tokens; the
   published scoreboard reads accuracy against price.
 - A run directory is a self-contained checkpoint: per-sample evaluation records (SQLite in

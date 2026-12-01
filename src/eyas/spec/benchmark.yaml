@@ -1,8 +1,8 @@
 # The published benchmark matrix (E2: cell bases are assembled from the
 # spec shipped inside the eyas package (src/eyas/spec), no per-cell YAMLs
-# exist). 7 model tags x 6 open datasets x 8 strategies = 336 cells,
+# exist). 7 model tags x 6 open datasets x every method in the axis,
 # expanded by `eyas sweep --spec src/eyas/spec/benchmark.yaml`. One sweep
-# cell set (one engine, 8 cells): filter one tag + one dataset and pin the
+# cell set (one engine, one cell per method): filter one tag + one dataset and pin the
 # seed with --set:
 #
 #   uv run eyas sweep --spec src/eyas/spec/benchmark.yaml \
@@ -74,7 +74,7 @@ axes:
   # the kie dataset contract + the method identity (same demo-path pattern any
   # kie cell would get) — the historical synthesis combos are retired once the
   # assembled cells prove equal to the deleted expansion (golden parity).
-  method: [raw, cot, hill_climb, evoprompt, opro, ape, protegi, spo]
+  method: [raw, cot, hill_climb, evoprompt, opro, ape, protegi, spo, gepa]
 combos:
   # bandit eval caps: 8 x samples_per_eval must fit the eval split — 32 where
   # the split is 248+ samples (pets 296, cub 261), 31 on the 248-sample splits

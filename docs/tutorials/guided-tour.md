@@ -404,7 +404,7 @@ spec is the source; a file you edit is a fork you now maintain.
 | Define the run config for *your* task | [Your first optimization](first-optimization.md) |
 | Go deeper on records, resume, reports | [Understanding results](understanding-results.md) — including [resuming a crashed run](understanding-results.md#resuming-and-overriding) |
 | Plug in your dataset / metric | [Custom tasks](custom-task.md) |
-| Write a ninth optimization method | [Custom optimization methods](custom-method.md) |
+| Write a new optimization method | [Custom optimization methods](custom-method.md) |
 | Drive a real model (vLLM / API) | [Inference backends](backends.md) |
 | Read and reproduce the published tables | [Reproducing the benchmark](benchmark.md), then the [bench benchmark design note](../08-bench-benchmark.md) |
 

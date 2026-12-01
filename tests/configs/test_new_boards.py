@@ -1,7 +1,7 @@
 """Structural contract for the two new quickstart boards (GSM8K text math QA,
 NExT-QA video MCQ).
 
-Each board ships the same 8 method cells as the image/text boards, so the cell
+Each board ships the same method cells as the image/text boards, so the cell
 set, the task shape per board, the judge policy, the OPRO instruction position
 and the seeded-pool conventions are pinned here rather than re-derived from the
 spec (``tests/configs/test_configs.py`` covers binding for every cell).
@@ -14,14 +14,15 @@ from eyas.tasks.video_mcq import VideoMcqTask
 from tests.support.spec_cells import cell
 
 _TASK = {"math_qa": MathQaTask, "video_mcq": VideoMcqTask}
+_METHODS = ("raw", "cot", "hill_climb", "evoprompt", "opro", "ape", "protegi", "spo", "gepa")
 BOARDS = {
     "gsm8k": (
         "math_qa",
-        ("raw", "cot", "hill_climb", "evoprompt", "opro", "ape", "protegi", "spo"),
+        _METHODS,
     ),
     "nextqa": (
         "video_mcq",
-        ("raw", "cot", "hill_climb", "evoprompt", "opro", "ape", "protegi", "spo"),
+        _METHODS,
     ),
 }
 

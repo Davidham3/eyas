@@ -1,7 +1,7 @@
 """benchmark.yaml contract tests for the packaged spec (zero GPU, zero data files).
 
-The published benchmark matrix (7 model tags x 6 open datasets x 8 strategies =
-336 cells) ships as ONE spec expanded by ``eyas sweep --spec`` — cell bases are
+The published benchmark matrix (7 model tags x 6 open datasets x the method
+axis) ships as ONE spec expanded by ``eyas sweep --spec`` — cell bases are
 assembled from the packaged spec (golden parity pinned by tests/configs/test_configspec.py),
 no per-cell YAMLs exist. These tests bind the expansion end-to-end so the spec
 cannot silently drift from the published protocol the cells carry:
@@ -15,7 +15,7 @@ cannot silently drift from the published protocol the cells carry:
 * curated pool contract: evoprompt ships the official N_P=10 distinct pool with
   the task default prompt as entry 1 (the published curation convention);
 * bandit caps fit their train split (feasibility: no window arms exhaustion);
-* one cell set = --filter tag --filter dataset expands to exactly the 8 method cells.
+* one cell set = --filter tag --filter dataset expands to exactly the method-axis cells.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ SPEC_DIR = _ROOT / "src" / "eyas" / "spec"
 
 MODELS = ("q2b", "q4b", "q9b", "ivl2b", "ivl4b", "ivl8b", "q38b")
 DATASETS = ("pets", "cub", "sroie", "textvqa", "gsm8k", "nextqa")
-METHODS = ("raw", "cot", "hill_climb", "evoprompt", "opro", "ape", "protegi", "spo")
+METHODS = ("raw", "cot", "hill_climb", "evoprompt", "opro", "ape", "protegi", "spo", "gepa")
 PLACEHOLDER_PATHS = {
     "q2b": "/path/to/Qwen3.5-2B",
     "q4b": "/path/to/Qwen3.5-4B",
@@ -85,12 +85,12 @@ def _split_name(name: str) -> tuple[str, str, str]:
 
 
 def test_matrix_family_complete():
-    assert len(_CELLS) == len(MODELS) * len(DATASETS) * len(METHODS) == 336
+    assert len(_CELLS) == len(MODELS) * len(DATASETS) * len(METHODS)
     assert len(_BY_NAME) == len(_CELLS)  # run-name uniqueness (expander also guards)
 
 
 def test_matrix_binds_every_cell():
-    """Registry resolution + param binding + capability rules for all 336 cells
+    """Registry resolution + param binding + capability rules for every cell
     (mirrors test_configs's shipped-config contract; a binding failure here
     means the sweep would die at assembly on the GPU node, not at startup here)."""
     for _, cfg in _CELLS:
@@ -180,8 +180,8 @@ def test_matrix_bandit_caps_fit_their_splits():
 
 
 def test_matrix_filter_selects_exactly_one_cell_set():
-    """The sweep contract: filter one tag + one dataset = the 8 method
-    cells of that tag/dataset, in the spec's method order."""
+    """The sweep contract: filter one tag + one dataset = one cell per
+    method of that tag/dataset, in the spec's method order."""
     for tag in MODELS:
         for ds in DATASETS:
             filters = parse_filters([f"tag={tag}", f"dataset={ds}"], _AXES)
@@ -194,7 +194,7 @@ def test_matrix_spec_documented_repro_commands_are_executable():
     the expansion so docs and mechanism cannot drift."""
     filters = parse_filters(["tag=q2b", "dataset=pets"], _AXES)
     cells = benchmark_cells(_SPEC, filters)
-    assert len(cells) == 8
+    assert len(cells) == len(METHODS)
     # every cell's model placeholder is overridable via --set (the placeholder
     # is a leaf the assembled cell also carries -> apply-overrides path
     # semantics hold)

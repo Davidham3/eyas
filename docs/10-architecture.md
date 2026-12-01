@@ -275,7 +275,7 @@ requests and SROIE large images blowing the window all hit this one guard rail.
   games via `CompareEvalModel`) ride this adapter, so bypassing the planner is
   physically impossible. Accepted requests forward unchanged (wrapping never
   alters a request byte; verified by a byte-identical request-stream fingerprint
-  across all 8 strategies); a rejected request gets an
+  across every strategy); a rejected request gets an
   empty response with `finish_reason=OVER_WINDOW_FINISH` and the rest of the
   batch is unaffected.
 - The window guard is ARMED from the window the backend declares
@@ -496,7 +496,7 @@ process-level singleton loop is a convenience API
 provided only when all backends are reentrant, which unlocks async/notebook/thread
 concurrency.
 
-## 11. Carrying matrix (the new abstraction fits the 8 methods)
+## 11. Carrying matrix (the new abstraction fits every method)
 
 | Method | Strategy form | BudgetAllocator | EvalModel (semantics) | SamplingProfiles | Special capabilities (new abstraction slots) | Assembly-time |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -508,6 +508,7 @@ concurrency.
 | ape | degenerate-once | Flat | absolute | generate | Artifact produce; resource profile bounds demo images (`max_images` = demos per prompt) — over-limit requests rejected at the planner; inline completion sanitizer (extract, drop unparsable, dedupe) | pass |
 | protegi | beam | Bandit (shipped) / EvenSplitBudget | absolute | gradient,synonym | gradients = critique→edit two-call dialogue over durable SampleOutcome errors (randomly-sampled groups); paraphrase expansion cap `max_expansion_factor`; beam order = `BudgetAllocator.rank()` (SelectTop_b(Q̂)) else archive-score Unif; Lineage explicit parents | pass |
 | spo | items-round | Flat + takeover | absolute (+ direct OvO ballots) | gradient,compare | OvO answer voting: `Decision(items)` pair eval + `AnswerPairwiseJudge` ballots, no gold, ABBA; two generations only — the optimize call on `gradient`, the vote ballots on `compare` (evaluate-round traffic is the loop's, not a generation tier) | pass |
+| gepa | standard(pareto) | Flat + takeover | absolute | generate | Pareto-front parent selection read from the durable per-sample outcomes; epoch-shuffled reflection minibatch with least-frequent padding; reference instruction-proposal template + fenced-reply parsing; strict-improvement acceptance; subset `Decision(items)` rounds and a closing full-split pass over the accepted pool | pass |
 
 Fixing a new bug goes from "cramming a special case into a call site" to
 "implementing a new `BudgetAllocator` / `EvalModel` / `Strategy` / task
@@ -515,12 +516,13 @@ rendering variant": every patch gets a clear slot and no longer erodes the
 core.
 ## 12. Shipped status and known deviations
 
-Everything in §1-§11 is implemented as written: the eight strategies
-(`raw`, `cot`, `hill_climb`, `evoprompt`, `opro`, `ape`, `protegi`, `spo`), the two
+Everything in §1-§11 is implemented as written: the strategies
+(`raw`, `cot`, `hill_climb`, `evoprompt`, `opro`, `ape`, `protegi`, `spo`,
+`gepa`), the two
 registries, the managed loop, the typed checkpoint/resume path, and the config spec
 `src/eyas/spec/` (package data, shipped with every install — the assembled
 `<ds>/<method>` cells plus the benchmark spec `src/eyas/spec/benchmark.yaml`:
-7 tags × 6 datasets × 8 methods; published results in
+7 tags × 6 datasets × every method in the axis; published results in
 `docs/08-bench-benchmark.md`). The contract tests under `tests/` are the executable
 form of this document.
 

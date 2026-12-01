@@ -99,8 +99,7 @@ def test_compare_only_fixture_rejected_from_accuracy_board():
 
 
 def test_registry_has_exactly_the_published_strategies() -> None:
-    # Guard for the shipped built-in set: the eight spec-board methods plus the
-    # engine-only GEPA strategy (registered but not yet a methods.yaml entry) —
+    # Guard for the shipped built-in set: the published spec-board methods —
     # duplicate/unexpected names fail this test. Fixtures registered by other
     # test modules are excluded by module origin.
     published = [

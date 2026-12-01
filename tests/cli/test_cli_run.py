@@ -434,10 +434,13 @@ def _sweep_spec_args(*extra: str) -> list[str]:
 def test_sweep_spec_expands_cells_stamps_sha_and_shares_backends(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from eyas.configspec import load_spec, spec_sha
+    from eyas.configspec import benchmark_axes_spec, load_spec, spec_sha
 
+    spec = load_spec(_SPEC_DIR)
+    methods = [v.name for v in benchmark_axes_spec(spec).axes["method"]]
+    n_cells = len(methods)
     calls = _RuntimeCalls()
-    run_dirs = [tmp_path / f"r{i}" for i in range(8)]
+    run_dirs = [tmp_path / f"r{i}" for i in range(n_cells)]
     calls.patch(monkeypatch, outcomes={}, run_dirs=run_dirs)
 
     code = main(
@@ -454,15 +457,12 @@ def test_sweep_spec_expands_cells_stamps_sha_and_shares_backends(
     )
     assert code == 0
     out = capsys.readouterr().out
-    assert "benchmark.yaml: 8 cells" in out
-    assert "sweep done: 8 runs" in out
-    assert len(calls.sweep_configs) == 8
-    sha = spec_sha(load_spec(_SPEC_DIR))
+    assert f"benchmark.yaml: {n_cells} cells" in out
+    assert f"sweep done: {n_cells} runs" in out
+    assert len(calls.sweep_configs) == n_cells
+    sha = spec_sha(spec)
     names = [c["run"]["name"] for c in calls.sweep_configs]
-    assert names == [
-        f"matrix_q2b_pets_{m}"
-        for m in ("raw", "cot", "hill_climb", "evoprompt", "opro", "ape", "protegi", "spo")
-    ]
+    assert names == [f"matrix_q2b_pets_{m}" for m in methods]
     assert all(c["run"]["spec_sha"] == sha for c in calls.sweep_configs)
     assert all(c["run"]["seed"] == 42 for c in calls.sweep_configs)
     assert all(c["run"]["trace"] is True for c in calls.sweep_configs)
@@ -479,6 +479,9 @@ def test_sweep_spec_expands_cells_stamps_sha_and_shares_backends(
 def test_sweep_spec_dry_run_prints_and_executes_nothing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from eyas.configspec import benchmark_axes_spec, load_spec
+
+    n_cells = len(benchmark_axes_spec(load_spec(_SPEC_DIR)).axes["method"])
     calls = _RuntimeCalls()
     calls.patch(monkeypatch, outcomes={}, run_dirs=[])
 
@@ -486,7 +489,7 @@ def test_sweep_spec_dry_run_prints_and_executes_nothing(
     assert code == 0
     out = capsys.readouterr().out
     assert "matrix_q2b_pets_raw" in out
-    assert "dry-run: 8 cells" in out
+    assert f"dry-run: {n_cells} cells" in out
     assert "spec_sha=" in out
     assert calls.sweep_configs == []
 

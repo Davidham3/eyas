@@ -129,6 +129,6 @@ Every run tallies evaluation and judge-channel requests together in `total_cost.
 
 ## Next steps
 
-- [Methods](../methods.md): which method should I use next? Compare the eight shipped strategies and pick one.
+- [Methods](../methods.md): which method should I use next? Compare the shipped strategies and pick one.
 - [Custom tasks](custom-task.md): make the loop score *your* metric.
 - [Custom optimization methods](custom-method.md): add your own strategy to `uv run eyas list`.

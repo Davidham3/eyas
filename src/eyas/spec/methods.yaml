@@ -1,4 +1,4 @@
-# The eight published methods: algorithm identity only. strategy carries the
+# The published methods: algorithm identity only. strategy carries the
 # method-uniform identity; what a method patches ONTO a dataset is gated by the
 # dataset's kind (mcq / math_qa / vqa / kie) — a patch a task does not implement
 # is never applied (e.g. MathQaTask renders a fixed Question/Answer skeleton and
@@ -111,3 +111,17 @@ methods:
     task_patch:
       mcq: { task.params.raw_template: true }
       math_qa: { task.params.raw_template: true }
+
+  gepa:
+    why: |
+      GEPA (arXiv:2507.19457, ICLR 2026): reflective prompt evolution over a
+      Pareto front. 8 reflective iterations at minibatch 3 (the reference
+      engine's defaults); each parent is drawn frequency-weighted from the
+      per-sample front, the child is accepted only on strict improvement over
+      the same minibatch, and every accepted candidate closes on a full-split
+      pass before ranking. Scoring rides the task channel (absolute eval), so
+      the MCQ boards add the default-variant judge; the rule-scored boards
+      (numeric / soft accuracy / KIE fields) need none.
+    strategy: { name: gepa, params: { iterations: 8, minibatch_size: 3 } }
+    judge:
+      mcq: { name: mcq_llm, params: { variant: default } }

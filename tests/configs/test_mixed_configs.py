@@ -10,7 +10,7 @@ from tests.support.spec_cells import cell, cell_id, shipped_cells
 _MIXED = [(cell_id(ds, m, v), cell(ds, m, v)) for ds, m, v in shipped_cells() if ds == "mixed"]
 
 
-def test_all_eight_methods_shipped():
+def test_all_methods_shipped():
     methods = {
         cell_id(ds, m, v).removeprefix("mixed_") for ds, m, v in shipped_cells() if ds == "mixed"
     }
@@ -23,6 +23,7 @@ def test_all_eight_methods_shipped():
         "ape",
         "protegi",
         "spo",
+        "gepa",
     }
 
 
