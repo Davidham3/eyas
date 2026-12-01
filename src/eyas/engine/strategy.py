@@ -49,6 +49,7 @@ from eyas.engine.evaluation import Evaluator
 from eyas.engine.sampling import DEFAULT_TIERS, merge_tier
 from eyas.engine.status import read_status, write_json_atomic
 from eyas.logging import get_logger, key_event
+from eyas.runtime.profile import profiled
 from eyas.tasks.base import Task
 from eyas.tasks.protocol import VariantProtocol
 from eyas.watchdog import bump
@@ -152,6 +153,9 @@ class RunContext:
     #: the run's observation files from here — ``--resume`` refills the round clock
     #: below from this dir's ``status.json``.
     run_dir: Path | None = None
+    #: Phase profiler (``EYAS_PROFILE=1`` → ``<run_dir>/profile.jsonl``);
+    #: ``None`` for library use or when profiling is off.
+    profile: Any = None
     #: Wall seconds per completed round, in round order, measured by the loop on
     #: its own clock — the same quantity status.json's history entries report,
     #: measured over near-identical windows (the loop's round start→end vs the
@@ -473,7 +477,9 @@ class OptimizerLoop:
         _log.debug("[loop] round=%d start", round_idx)
         bump(f"[loop] round={round_idx} start")
         t_step = time.monotonic()
-        decision = strategy.step(state, view)
+        with profiled(self.ctx.profile, "optimizer_step", round=round_idx) as step:
+            decision = strategy.step(state, view)
+            step["action"] = decision.action
         _log.debug(
             "[loop] round=%d step done action=%s elapsed=%.2fs",
             round_idx,
@@ -543,7 +549,11 @@ class OptimizerLoop:
         one-durable-event-per-completed-round order is unchanged."""
         ctx = self.ctx
         t_round = time.monotonic()
-        evals = run_sync(ctx.evaluator.aevaluate(prompts, plan, ctx.eval_split, round_idx))
+        with profiled(
+            ctx.profile, "eval_round", round=round_idx, candidates=len(prompts)
+        ) as eval_round:
+            evals = run_sync(ctx.evaluator.aevaluate(prompts, plan, ctx.eval_split, round_idx))
+            eval_round["evaluations"] = len(evals)
         round_cost = _round_cost(evals)
         for e in evals:
             archive.add(e)
@@ -740,7 +750,10 @@ class OptimizerLoop:
             return None
         prompt = Prompt(text)
         plan = LoadPlan(items=(WorkItem(prompt),))
-        evals = run_sync(ctx.evaluator.aevaluate([prompt], plan, ctx.final_eval_split, round_idx))
+        with profiled(ctx.profile, "final_eval", split=ctx.final_eval_split):
+            evals = run_sync(
+                ctx.evaluator.aevaluate([prompt], plan, ctx.final_eval_split, round_idx)
+            )
         if not evals:
             return None
         return {
@@ -883,6 +896,7 @@ def build_run_context(
     seed: int = 42,
     max_steps: int = 400,
     run_dir: Path | None = None,
+    profile: Any | None = None,
 ) -> RunContext:
     """Assembly-time capability validation → build the RunContext. Invalid
     combinations (e.g. a compare-only method entering the accuracy leaderboard) fail at startup."""
@@ -912,6 +926,7 @@ def build_run_context(
         judge=judge,
         store=store,
         sampling=sampling,
+        profile=profile,
     )
     primary = task.objectives[0] if task.objectives else Objective(key=optimize_key)
     sample_ids = tuple(s.id for s in task.load_split(eval_split))
@@ -931,6 +946,7 @@ def build_run_context(
         artifacts=store_obj,
         max_steps=max_steps,
         run_dir=run_dir,
+        profile=profile,
     )
 
 
@@ -983,6 +999,7 @@ def _build_evaluator(
     judge: Any | None = None,
     store: Any | None = None,
     sampling: SamplingConfig | None = None,
+    profile: Any | None = None,
 ) -> Evaluator:
     from eyas.engine.planner import RequestPlanner  # local import to avoid a cycle
 
@@ -1001,6 +1018,7 @@ def _build_evaluator(
         judge=judge,
         store=store if store is not None else _default_store(),
         sampling=sampling or SamplingConfig(),
+        profile=profile,
     )
 
 

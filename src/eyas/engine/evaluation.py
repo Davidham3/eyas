@@ -36,6 +36,7 @@ from eyas.engine.judges import DefaultPairwiseJudge, PairwiseJudge
 from eyas.engine.planner import PlannedBackend, PlannedRequest, Rejected, RequestPlanner
 from eyas.judges.base import Judge, JudgeContext
 from eyas.logging import get_logger
+from eyas.runtime.profile import profiled
 from eyas.tasks.base import Sample, Task, Variant
 from eyas.tasks.protocol import VariantProtocol
 from eyas.watchdog import bump
@@ -558,6 +559,8 @@ class Evaluator:
     store: RecordStore = field(default_factory=InMemoryRecordStore)
     sampling: SamplingConfig = field(default_factory=SamplingConfig)
     judge_concurrency: int = 64
+    #: Optional phase profiler (``EYAS_PROFILE=1``); ``None`` disables hooks.
+    profile: Any = None
     _planned_backend: PlannedBackend = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -610,23 +613,28 @@ class Evaluator:
     async def _evaluate_absolute(
         self, load: LoadPlan, split: str, round_idx: int
     ) -> list[Evaluation]:
-        samples_by_id = {s.id: s for s in self.task.load_split(split)}
-        objective_keys = {obj.key for obj in self.task.objectives}
-        judge_ctx = JudgeContext(
-            # judging rides the planned backend
-            backend=self.planned_backend,
-            # the judging channel is deliberately PINNED greedy: a
-            # verdict that varied with the run's seed/thinking setting would make
-            # relative scoring itself irreproducible. Candidate generation and
-            # evaluation rendering take the deployment layer; judging does not.
-            sampling=SamplingConfig(temperature=0.0, max_new_tokens=4096),
-        )
-        acc = _EvalPass()
+        with profiled(self.profile, "eval_load", split=split, items=len(load.items)):
+            samples_by_id = {s.id: s for s in self.task.load_split(split)}
+            objective_keys = {obj.key for obj in self.task.objectives}
+            judge_ctx = JudgeContext(
+                # judging rides the planned backend
+                backend=self.planned_backend,
+                # the judging channel is deliberately PINNED greedy: a
+                # verdict that varied with the run's seed/thinking setting would make
+                # relative scoring itself irreproducible. Candidate generation and
+                # evaluation rendering take the deployment layer; judging does not.
+                sampling=SamplingConfig(temperature=0.0, max_new_tokens=4096),
+            )
+            acc = _EvalPass()
         _log.debug("[eval] start split=%s items=%d", split, len(load.items))
         bump(f"[eval] start split={split} items={len(load.items)}")
         t0 = time.monotonic()
 
-        n_keys = self._collect_requests(load, split, samples_by_id, acc)
+        with profiled(self.profile, "eval_collect", split=split) as collect:
+            n_keys = self._collect_requests(load, split, samples_by_id, acc)
+            collect["hit"] = len(acc.hit_aggregated)
+            collect["miss"] = n_keys - len(acc.hit_aggregated)
+            collect["requests"] = len(acc.requests)
         _log.debug(
             "[eval] cache hit/miss hit=%d miss=%d requests=%d",
             len(acc.hit_aggregated),
@@ -634,29 +642,35 @@ class Evaluator:
             len(acc.requests),
         )
 
-        await self._generate_and_account(acc, split, t0)
+        with profiled(
+            self.profile, "eval_generate", split=split, requests=len(acc.requests)
+        ) as generate:
+            await self._generate_and_account(acc, split, t0)
+            generate["responses"] = len(acc.responses)
         # Judging fan-out runs concurrently: backend-backed judges (mcq_llm
         # etc.) issue their LLM calls in parallel — serial judging would drown
         # wall time; gather_bounded returns in order, so the aggregation-side
         # zip stays position-aligned.
-        scored = await gather_bounded(
-            (
-                partial(self._score_one, prompt, sample, response, judge_ctx, variant, request)
-                for (prompt, sample, variant, _v_idx, request), response in zip(
-                    acc.meta, acc.responses, strict=True
-                )
-            ),
-            self.judge_concurrency,
-        )
-        self._group_scored(acc, scored, split)
-
-        wall = time.monotonic() - t0
-        return [
-            self._evaluation_for_item(
-                item_idx, item, split, round_idx, samples_by_id, objective_keys, wall, acc
+        with profiled(self.profile, "eval_judge", split=split, items=len(acc.meta)):
+            scored = await gather_bounded(
+                (
+                    partial(self._score_one, prompt, sample, response, judge_ctx, variant, request)
+                    for (prompt, sample, variant, _v_idx, request), response in zip(
+                        acc.meta, acc.responses, strict=True
+                    )
+                ),
+                self.judge_concurrency,
             )
-            for item_idx, item in enumerate(load.items)
-        ]
+
+        with profiled(self.profile, "eval_finalize", split=split):
+            self._group_scored(acc, scored, split)
+            wall = time.monotonic() - t0
+            return [
+                self._evaluation_for_item(
+                    item_idx, item, split, round_idx, samples_by_id, objective_keys, wall, acc
+                )
+                for item_idx, item in enumerate(load.items)
+            ]
 
     def _collect_requests(
         self, load: LoadPlan, split: str, samples_by_id: dict[str, Sample], acc: _EvalPass

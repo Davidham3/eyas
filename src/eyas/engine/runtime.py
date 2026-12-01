@@ -30,6 +30,7 @@ from eyas.engine.strategy import OptimizerLoop, RunResult, build_run_context
 from eyas.logging import get_logger, resolve_log_level
 from eyas.logging import setup as setup_logging
 from eyas.runtime.config import load_plugins
+from eyas.runtime.profile import profiler_for
 from eyas.tasks.demos import parse_demos
 
 __all__ = [
@@ -266,6 +267,7 @@ def build_context_from_config(
     artifacts: Any | None = None,
     run_dir: Path | None = None,
     supervisor: Any | None = None,
+    profile: Any | None = None,
 ) -> Any:
     run_cfg = cfg.get("run", {})
     eval_split = run_cfg.get("eval_split", "train")
@@ -349,6 +351,7 @@ def build_context_from_config(
         seed=int(run_cfg.get("seed", 42)),
         max_steps=int(run_cfg.get("max_steps", 400)),
         run_dir=run_dir,
+        profile=profile,
     )
 
 
@@ -513,6 +516,7 @@ class _RunParts:
     seeds: list[str] = field(default_factory=list)
     supervisor: Any = None
     supervisor_owned: bool = False
+    profile: Any | None = None
 
 
 class _StatusTracker:
@@ -642,6 +646,14 @@ def _assemble_parts(
     """Build the pieces the loop runs on — trace recorder, watchdog, artifacts,
     run context (backend/judge/eval/budget via build_context_from_config),
     strategy and seeds — filling ``parts`` as each lands."""
+    parts.profile = profiler_for(run_dir)
+    if parts.profile is not None:
+        parts.profile.emit(
+            "cell_start",
+            run_dir=str(run_dir),
+            name=cfg.get("run", {}).get("name"),
+            strategy=cfg["strategy"].get("name"),
+        )
     # First statements of the failed-phase window: the recorder's eager
     # filesystem IO (mkdir + open) must sit inside the window, otherwise a
     # trace-path failure strands the run at phase "starting" with no
@@ -699,6 +711,7 @@ def _assemble_parts(
         artifacts=artifacts,
         run_dir=run_dir,
         supervisor=parts.supervisor,
+        profile=parts.profile,
     )
     # the startup config identity rides into every checkpoint snapshot (the
     # resume guard compares against it); path-only keys are excluded, so the
@@ -770,6 +783,8 @@ def _release_parts(parts: _RunParts) -> None:
         parts.supervisor = None
     if parts.recorder is not None:
         parts.recorder.close()
+    if parts.profile is not None:
+        parts.profile.close()
 
 
 def run_experiment(
@@ -796,8 +811,12 @@ def run_experiment(
     try:
         _assemble_parts(cfg, run_dir, parts, resume_payload, supervisor=supervisor)
         result = _run_and_finalize(cfg, run_dir, parts, resume_payload, tracker)
-    except BaseException:
+        if parts.profile is not None:
+            parts.profile.emit("cell_end", status="ok", run_dir=str(run_dir))
+    except BaseException as exc:
         tracker.mark_failed()
+        if parts.profile is not None:
+            parts.profile.emit("cell_end", status="error", error=repr(exc), run_dir=str(run_dir))
         raise
     finally:
         _release_parts(parts)

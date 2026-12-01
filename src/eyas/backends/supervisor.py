@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from eyas import watchdog
+from eyas.runtime.profile import profiled, profiler_for
 
 __all__ = ["ManagedServe", "ServeSpec", "ServeSupervisor", "check_budget"]
 
@@ -140,6 +141,9 @@ class ServeSupervisor:
         self._poll_sec = poll_sec
         self._live: dict[str, ManagedServe] = {}
         self._history: list[ManagedServe] = []
+        # Shared batches point run_dir at the batch root, so serve spans land
+        # next to the cells they boot for; ``None`` when profiling is off.
+        self.profile = profiler_for(self.run_dir)
 
     def ensure(self, spec: ServeSpec) -> ManagedServe:
         existing = self._live.get(spec.key())
@@ -179,18 +183,27 @@ class ServeSupervisor:
         if spec.device is not None:
             env["CUDA_VISIBLE_DEVICES"] = spec.device
         log_fh = log_path.open("a", encoding="utf-8")
-        proc = self._spawn(cmd, env, log_fh)
-        serve = ManagedServe(
-            spec=spec,
-            port=port,
-            base_url=base_url,
-            served_model=served_model,
-            log_path=log_path,
-            proc=proc,
-            started_at=time.time(),
-            _log_fh=log_fh,
-        )
-        self._await_health(serve)
+        with profiled(
+            self.profile,
+            "serve_launch",
+            model=Path(spec.model_path).name,
+            tp_size=spec.tp_size,
+            device=spec.device,
+        ) as launch:
+            proc = self._spawn(cmd, env, log_fh)
+            serve = ManagedServe(
+                spec=spec,
+                port=port,
+                base_url=base_url,
+                served_model=served_model,
+                log_path=log_path,
+                proc=proc,
+                started_at=time.time(),
+                _log_fh=log_fh,
+            )
+            launch["port"] = port
+            launch["pid"] = getattr(proc, "pid", None)
+            self._await_health(serve)
         return serve
 
     def _await_health(self, serve: ManagedServe) -> None:
@@ -222,6 +235,13 @@ class ServeSupervisor:
             serve._log_fh = None
 
     def _stop_serve(self, serve: ManagedServe) -> None:
+        if self.profile is not None:
+            self.profile.emit(
+                "serve_stop",
+                model=serve.served_model,
+                port=serve.port,
+                wall_sec=round((serve.ended_at or time.time()) - serve.started_at, 3),
+            )
         if serve.proc.poll() is None:
             serve.proc.terminate()
             try:
