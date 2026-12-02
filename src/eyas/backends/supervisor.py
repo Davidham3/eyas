@@ -134,6 +134,15 @@ def _kv_advice(log_text: str) -> str:
     )
 
 
+# The sizer and the config speak torch-style dtype names; vLLM's argparse
+# takes the long spellings and rejects "fp16"/"bf16" at startup.
+_KV_DTYPE_ALIASES = {"fp16": "float16", "fp32": "float32", "bf16": "bfloat16"}
+
+
+def _kv_dtype_arg(value: str | None) -> str | None:
+    return None if value is None else _KV_DTYPE_ALIASES.get(value, value)
+
+
 def check_budget(specs: Sequence[ServeSpec], cap: float = 0.95) -> None:
     """Per-device sum of declared gpu_memory_utilization must stay under the
     headroom cap. Grouping is by the declared device string (None = the
@@ -279,7 +288,7 @@ class ServeSupervisor:
             ("--max-model-len", spec.max_model_len),
             ("--max-num-seqs", spec.max_num_seqs),
             ("--max-num-batched-tokens", spec.max_num_batched_tokens),
-            ("--kv-cache-dtype", spec.kv_cache_dtype),
+            ("--kv-cache-dtype", _kv_dtype_arg(spec.kv_cache_dtype)),
         ):
             if value is not None:
                 cmd.extend([flag, str(value)])

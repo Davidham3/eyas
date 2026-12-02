@@ -160,7 +160,7 @@ def test_declared_values_always_win_and_are_marked() -> None:
     for key in ("gpu_memory_utilization", "max_num_seqs", "max_num_batched_tokens", "max_inflight"):
         assert p.sources[key] == "declared"
     assert p.sources["max_model_len"] == "derived"
-    assert p.kv_cache_dtype == "fp16"
+    assert p.kv_cache_dtype == "auto"
 
 
 def test_slightly_busy_card_keeps_the_default_without_a_shrink_note() -> None:
@@ -185,7 +185,7 @@ def test_co_tenancy_shrinks_the_default_and_says_why() -> None:
     assert any("shrunk" in note and "30.0" in note for note in p.notes)
 
 
-def test_a100_defaults_stay_on_fp16_and_the_large_prefill_tier() -> None:
+def test_a100_defaults_leave_the_kv_dtype_to_the_model() -> None:
     p = size_serving(
         device=device(80),
         footprint=fp9b(),
@@ -194,7 +194,8 @@ def test_a100_defaults_stay_on_fp16_and_the_large_prefill_tier() -> None:
     )
     assert p.gpu_memory_utilization == 0.9
     assert p.max_num_batched_tokens == 32768
-    assert p.kv_cache_dtype == "fp16"
+    # An explicit fp16 KV breaks flash-attn on bf16 checkpoints at startup.
+    assert p.kv_cache_dtype == "auto"
     assert p.sources["gpu_memory_utilization"] == "derived"
 
 
@@ -205,7 +206,7 @@ def test_v100_skips_fp8_and_says_why() -> None:
         prompt_upper_bound=8192,
         declared={},
     )
-    assert p.kv_cache_dtype == "fp16"
+    assert p.kv_cache_dtype == "auto"
     assert any("fp8" in note and "skipped" in note for note in p.notes)
 
 

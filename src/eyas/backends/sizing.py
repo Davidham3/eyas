@@ -267,12 +267,15 @@ def size_serving(
                 " below the target width"
             )
         else:
-            kv_dtype = "fp16"
+            # Leave the dtype to the model: vLLM's flash-attn path needs the
+            # KV cache to match the query/key dtype, so pinning fp16 breaks
+            # every bf16 checkpoint at engine startup.
+            kv_dtype = "auto"
             if tight:
                 major, minor = device.capability
                 notes.append(
                     f"fp8 KV skipped on {device.name} (compute capability"
-                    f" {major}.{minor} < 8.9): keeping fp16"
+                    f" {major}.{minor} < 8.9): keeping the model's KV dtype"
                 )
         sources["kv_cache_dtype"] = "derived"
 

@@ -69,7 +69,7 @@ different card would otherwise get wrong:
 | `max_model_len` | min(checkpoint max position, the task's prompt/output bound, what the KV budget holds) |
 | `max_num_seqs` | min(KV pool ÷ (max_model_len × KV per token), an SM-count ceiling: 512 on A100-class, 128 mid, 64 small) |
 | `max_num_batched_tokens` | 80 GB cards 32768, 48 GB 16384, smaller 8192 |
-| `kv_cache_dtype` | `fp8` when fp16 KV would fit fewer than half the target sequence width and the card supports fp8 KV (compute capability ≥ 8.9); otherwise `fp16` with a note saying why it was skipped |
+| `kv_cache_dtype` | `fp8` when fp16 KV would fit fewer than half the target sequence width and the card supports fp8 KV (compute capability ≥ 8.9); otherwise `auto`, so vLLM keeps the checkpoint's dtype (vLLM's flash-attn path needs query and KV to match), with a note saying why fp8 was skipped |
 | `gpu_memory_utilization` | 0.9, shrunk to the actually-free fraction when the card already carries other processes |
 | `max_inflight` | the resolved `max_num_seqs`, until the calibration burst measures a better window (see below) |
 | `cell_parallel` | 2 when the KV pool holds at least two sequences and the card has ≥ 64 SMs; otherwise 1 (the width batch plans pass to `--parallel`) |
@@ -232,7 +232,7 @@ All knobs below are read from the process environment; unset means the listed de
 | `EYAS_BATCH_WATCH_INTERVAL_SEC` | `30` | Poll interval of the zero-progress guard. |
 | `EYAS_BATCH_PROGRESS_MIN_INTERVAL_SEC` | `60` | Time backstop for `[batch.progress]` heartbeats on batches of ≥500 requests: besides every 500th completion, a heartbeat is forced when this many seconds passed since the last one. `<=0` disables the backstop (pure count throttling). |
 | `EYAS_MAX_INFLIGHT` | unset (config value) | Overrides `backend.params.max_inflight` for the inference backends without editing the config. Must be an integer ≥ 1; invalid values fail fast. |
-| `EYAS_PROFILE` | unset | `1` turns on the phase profiler: each run appends epoch- and monotonic-stamped spans (`optimizer_step`, `eval_collect` / `eval_generate` / `eval_judge` / `eval_finalize`, `eval_round`, `final_eval`, `serve_launch`) to `<run_dir>/profile.jsonl`. Join it with a 1 Hz GPU sampler on `epoch` via `scripts/analyze_gpu_profile.py`. |
+| `EYAS_PROFILE` | unset | `1` turns on the phase profiler: each run appends epoch- and monotonic-stamped spans (`optimizer_step`, `eval_collect` / `eval_generate` / `eval_judge` / `eval_finalize`, `eval_round`, `final_eval`, `serve_launch`) to `<run_dir>/profile.jsonl`. Join it with a 1 Hz GPU sampler on `epoch` via `scripts/analyze_gpu_profile.py` ([Profiling a run](profiling.md)). |
 | `EYAS_LOG_LEVEL` | `INFO` | Framework log level: `DEBUG` / `INFO` / `WARNING` / `ERROR` (case-insensitive); invalid values fail fast. `DEBUG` opens the phase-breadcrumb inventory (`[loop]`, `[eval]`, `[planner]`, `[prefetch]`, ...). |
 | `EYAS_DATASET_ROOT` (fallback `DATASET_ROOT`) | unset | Root directory for named-dataset path resolution when a task config omits explicit `data_dir` / `images_dir`; `EYAS_DATASET_ROOT` wins over `DATASET_ROOT`. Explicit config paths always win over both. |
 

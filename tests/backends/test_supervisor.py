@@ -265,6 +265,17 @@ def test_launch_command_carries_the_sizing_knobs(tmp_path: Path) -> None:
     sup.stop_all()
 
 
+def test_kv_dtype_reaches_vllm_in_its_own_spelling(tmp_path: Path) -> None:
+    """The sizer speaks fp16/bf16; vLLM's argparse only accepts float16/bfloat16."""
+    for ours, theirs in (("fp16", "float16"), ("bf16", "bfloat16"), ("fp8", "fp8")):
+        spawn = SpawnRecorder()
+        sup = supervisor(tmp_path, spawn, lambda url: True)
+        sup.ensure(spec(kv_cache_dtype=ours))
+        cmd = spawn.calls[0]["cmd"]
+        assert cmd[cmd.index("--kv-cache-dtype") + 1] == theirs
+        sup.stop_all()
+
+
 def test_budget_sum_over_cap_refused() -> None:
     with pytest.raises(ValueError, match="0.95"):
         check_budget([spec(gpu_memory_utilization=0.5), spec(gpu_memory_utilization=0.46)])

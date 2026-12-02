@@ -136,7 +136,7 @@ def test_v100_keeps_fp16_and_records_the_skip(monkeypatch, caplog) -> None:
     spec, _client, _timeout, profile = resolve_managed(
         _section(Q27B_INT4, gpu_memory_utilization=0.9)
     )
-    assert spec.kv_cache_dtype == "fp16"
+    assert spec.kv_cache_dtype == "auto"
     assert profile is not None and any("skipped" in note for note in profile.notes)
     assert any("skipped" in record.message for record in caplog.records)
 
