@@ -43,7 +43,6 @@ backend:
     gpu_memory_utilization: 0.9       # required, explicit; per-device sums <= 0.95
     max_inflight: 512                 # client-side concurrency window
     serve_args:                       # raw `vllm serve` CLI passthrough
-      - --enforce-eager
       - --max-num-batched-tokens
       - "16384"
   sampling:

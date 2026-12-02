@@ -35,8 +35,6 @@ axes:
       # it wholesale, so the default flags are restated here; the ape image
       # cap merges via the combo below (combos apply after the axes).
       backend.params.serve_args:
-        - --enforce-eager
-        - --no-enable-prefix-caching
         - --max-num-batched-tokens
         - "16384"
         - --max-num-seqs
@@ -45,8 +43,6 @@ axes:
     ivl4b:
       backend.params.model_path: /path/to/InternVL3.5-4B
       backend.params.serve_args:
-        - --enforce-eager
-        - --no-enable-prefix-caching
         - --max-num-batched-tokens
         - "16384"
         - --max-num-seqs
@@ -55,8 +51,6 @@ axes:
     ivl8b:
       backend.params.model_path: /path/to/InternVL3.5-8B
       backend.params.serve_args:
-        - --enforce-eager
-        - --no-enable-prefix-caching
         - --max-num-batched-tokens
         - "16384"
         - --max-num-seqs
@@ -89,8 +83,6 @@ combos:
   - when: { tag: [ivl2b, ivl4b, ivl8b], method: [ape] }
     set:
       backend.params.serve_args:
-        - --enforce-eager
-        - --no-enable-prefix-caching
         - --max-num-batched-tokens
         - "16384"
         - --max-num-seqs

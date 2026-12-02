@@ -197,7 +197,10 @@ def test_run_experiment_writes_phase_spans(tmp_path: Path, monkeypatch: pytest.M
         "backend": {"name": "mock", "params": {"responses": ["cat", "dog"], "cycle": True}},
         "eval_model": {"name": "absolute"},
         "budget": {"name": "flat"},
-        "strategy": {"name": "hill_climb", "params": {"rounds": 2, "keep_size": 2, "per_parent": 2}},
+        "strategy": {
+            "name": "hill_climb",
+            "params": {"rounds": 2, "keep_size": 2, "per_parent": 2},
+        },
     }
     _reset()
     try:

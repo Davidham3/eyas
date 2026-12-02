@@ -167,8 +167,6 @@ def test_shipped_spec_launch_command_golden(tmp_path: Path) -> None:
             *spec.serve_args,
         ]
         assert spec.serve_args == (
-            "--enforce-eager",
-            "--no-enable-prefix-caching",
             "--max-num-batched-tokens",
             "16384",
             "--max-num-seqs",

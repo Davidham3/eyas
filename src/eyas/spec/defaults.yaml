@@ -33,8 +33,6 @@ backend:
     gpu_memory_utilization: 0.9
     max_inflight: 512
     serve_args:
-      - --enforce-eager
-      - --no-enable-prefix-caching
       - --max-num-batched-tokens
       - "16384"
       - --max-num-seqs

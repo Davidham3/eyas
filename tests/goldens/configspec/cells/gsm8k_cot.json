@@ -6,8 +6,6 @@
       "max_inflight": 512,
       "model_path": "/path/to/Qwen3.5-9B",
       "serve_args": [
-        "--enforce-eager",
-        "--no-enable-prefix-caching",
         "--max-num-batched-tokens",
         "16384",
         "--max-num-seqs",

@@ -71,8 +71,6 @@ methods:
     strategy: { name: ape, params: {} }
     backend_patch:
       backend.params.serve_args:
-        - --enforce-eager
-        - --no-enable-prefix-caching
         - --max-num-batched-tokens
         - "16384"
         - --max-num-seqs
