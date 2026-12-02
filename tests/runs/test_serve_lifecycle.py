@@ -80,6 +80,8 @@ def _managed_cfg(
             "params": {
                 "model_path": model_path,
                 "gpu_memory_utilization": budget,
+                # Lifecycle plumbing, not sizing: skip the preflight probe.
+                "auto_size": False,
                 "transport": httpx.MockTransport(_handler),
             },
         },

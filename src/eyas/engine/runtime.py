@@ -97,28 +97,23 @@ def resolve_run_dir(cfg: dict[str, Any], output_dir: str | Path | None = None) -
 
 def _parse_managed_params(params: dict[str, Any]) -> tuple[Any, dict[str, Any], float]:
     """Split ``vllm-managed`` params into (ServeSpec, client kwargs, serve
-    timeout). Serve-side keys become the spec; ``serve_timeout_sec`` is
-    supervisor-level; everything else passes through to OpenAIBackend (an
-    unknown key dies with its constructor TypeError). Required keys are
-    validated here so both single-run assembly and sweep preflight share one
-    parser."""
+    timeout) for PREFLIGHT ONLY (budget arithmetic before any launch).
+
+    The spec built here carries just the raw serve identity — sizing knobs and
+    the device-derived gpu_memory_utilization are resolved later by
+    ``resolve_managed``; a missing utilization reads as the derivative default
+    so a plan mixing auto-sized cells can still be budget-checked without a
+    GPU. Required keys are validated here so single-run assembly and sweep
+    preflight share one parser."""
     from eyas.backends.supervisor import ServeSpec
 
     params = dict(params)
-    for required in ("model_path", "gpu_memory_utilization"):
-        if required not in params:
-            raise ValueError(
-                f"backend 'vllm-managed' requires params.{required}"
-                + (
-                    " (per-device declared budgets must sum to <= 0.95; no default)"
-                    if required == "gpu_memory_utilization"
-                    else ""
-                )
-            )
+    if "model_path" not in params:
+        raise ValueError("backend 'vllm-managed' requires params.model_path")
     spec = ServeSpec(
         model_path=params.pop("model_path"),
-        gpu_memory_utilization=params.pop("gpu_memory_utilization"),
-        tp_size=params.pop("tp_size", 1),
+        gpu_memory_utilization=float(params.pop("gpu_memory_utilization", 0.9)),
+        tp_size=int(params.pop("tp_size", 1)),
         device=params.pop("device", None),
         serve_args=tuple(params.pop("serve_args", ())),
     )
@@ -126,12 +121,166 @@ def _parse_managed_params(params: dict[str, Any]) -> tuple[Any, dict[str, Any], 
     return spec, params, serve_timeout_sec
 
 
+#: keys the sizer consumes from ``backend.params``; they are popped before the
+#: remaining params pass through to the OpenAI client constructor.
+_SIZER_KEYS = (
+    "gpu_memory_utilization",
+    "tp_size",
+    "max_model_len",
+    "max_num_seqs",
+    "max_num_batched_tokens",
+    "kv_cache_dtype",
+    "max_inflight",
+)
+_DEFAULT_PROMPT_BOUND = 8192
+
+
+def resolve_managed(
+    section: dict[str, Any], *, prompt_upper_bound: int = _DEFAULT_PROMPT_BOUND
+) -> tuple[Any, dict[str, Any], float, Any]:
+    """Resolve one managed backend section into (ServeSpec, client kwargs,
+    serve timeout, ServingProfile|None).
+
+    With ``params.auto_size`` (default true) the device is probed, the
+    checkpoint footprint read, and every unset sizing knob derived from the
+    KV budget; the audit trail lands on ``section["resolved"]`` so it follows
+    the config into run_config.json. ``auto_size: false`` restores the manual
+    contract exactly (explicit values only, no probe, no resolved block).
+    Explicit declarations always win; an impossible one raises SizingConflict
+    with the number that does fit."""
+    from eyas.backends.sizing import read_footprint, size_serving
+
+    params = dict(section.get("params") or {})
+    model_path = params.pop("model_path", None)
+    if not model_path:
+        raise ValueError("backend 'vllm-managed' requires params.model_path")
+    prompt_upper_bound = int(params.pop("prompt_upper_bound", prompt_upper_bound))
+    auto = bool(params.pop("auto_size", True))
+    declared = {key: params[key] for key in _SIZER_KEYS if params.get(key) is not None}
+
+    profile = None
+    if auto:
+        from eyas.backends import probe as probe_mod
+
+        try:
+            devices = probe_mod.probe_devices(params.get("device"))
+        except RuntimeError as exc:
+            raise RuntimeError(
+                f"{exc} — or set backend.params.auto_size: false and declare the"
+                " serving parameters explicitly"
+            ) from exc
+        if not devices:
+            raise RuntimeError(
+                "auto_size found no probeable GPU"
+                f" (device={params.get('device')!r}); set backend.params.auto_size:"
+                " false and declare the serving parameters explicitly"
+            )
+        device = devices[0]
+        footprint = read_footprint(model_path)
+        profile = size_serving(
+            device=device,
+            footprint=footprint,
+            prompt_upper_bound=prompt_upper_bound,
+            declared=declared,
+        )
+        for note in profile.notes:
+            _log.info("auto_size: %s", note)
+        _log.info(
+            "auto_size on %s: max_model_len=%d max_num_seqs=%d"
+            " max_num_batched_tokens=%d kv_cache_dtype=%s tp_size=%d",
+            device.name,
+            profile.max_model_len,
+            profile.max_num_seqs,
+            profile.max_num_batched_tokens,
+            profile.kv_cache_dtype,
+            profile.tp_size,
+        )
+        section["resolved"] = {
+            "model_path": str(model_path),
+            "device": {
+                "index": device.index,
+                "name": device.name,
+                "total_memory_gb": device.total_memory_gb,
+                "free_memory_gb": device.free_memory_gb,
+                "sm_count": device.sm_count,
+                "capability": list(device.capability),
+            },
+            "footprint": {
+                "weight_bytes": footprint.weight_bytes,
+                "source": footprint.source,
+                "quantization": footprint.quantization,
+                "layers": footprint.layers,
+                "kv_heads": footprint.kv_heads,
+                "head_dim": footprint.head_dim,
+                "max_position": footprint.max_position,
+                "kv_bytes_per_token": footprint.kv_bytes_per_token,
+            },
+            "profile": {
+                "gpu_memory_utilization": profile.gpu_memory_utilization,
+                "max_model_len": profile.max_model_len,
+                "max_num_seqs": profile.max_num_seqs,
+                "max_num_batched_tokens": profile.max_num_batched_tokens,
+                "tp_size": profile.tp_size,
+                "kv_cache_dtype": profile.kv_cache_dtype,
+                "max_inflight": profile.max_inflight,
+                "kv_pool_bytes": profile.kv_pool_bytes,
+                "sources": dict(profile.sources),
+                "notes": list(profile.notes),
+            },
+        }
+        utilization = profile.gpu_memory_utilization
+        tp_size = profile.tp_size
+        sizing = {
+            "max_model_len": profile.max_model_len,
+            "max_num_seqs": profile.max_num_seqs,
+            "max_num_batched_tokens": profile.max_num_batched_tokens,
+            "kv_cache_dtype": profile.kv_cache_dtype,
+        }
+        for key in _SIZER_KEYS:
+            if key == "max_inflight":
+                continue  # client-side knob: passes through to OpenAIBackend
+            params.pop(key, None)
+    else:
+        utilization = params.pop("gpu_memory_utilization", None)
+        if utilization is None:
+            raise ValueError(
+                "backend 'vllm-managed' requires params.gpu_memory_utilization"
+                " when auto_size is false (per-device declared budgets must sum"
+                " to <= 0.95; no default)"
+            )
+        utilization = float(utilization)
+        tp_size = int(params.pop("tp_size", 1))
+        sizing = {
+            key: params.pop(key, None)
+            for key in (
+                "max_model_len",
+                "max_num_seqs",
+                "max_num_batched_tokens",
+                "kv_cache_dtype",
+            )
+        }
+
+    from eyas.backends.supervisor import ServeSpec
+
+    spec = ServeSpec(
+        model_path=model_path,
+        gpu_memory_utilization=utilization,
+        tp_size=tp_size,
+        device=params.pop("device", None),
+        serve_args=tuple(params.pop("serve_args", ())),
+        **sizing,
+    )
+    serve_timeout_sec = float(params.pop("serve_timeout_sec", 1200.0))
+    return spec, params, serve_timeout_sec, profile
+
+
 def _build_managed_backend(cfg: dict[str, Any], supervisor: Any | None) -> Any:
     """``vllm-managed``: a supervised ``vllm serve`` + an OpenAI client pointed
-    at it. The budget is checked BEFORE any process launches."""
+    at it. Sizing is resolved (and audited on ``backend.resolved``) and the
+    budget is checked BEFORE any process launches."""
     from eyas.backends.supervisor import check_budget
 
-    spec, client_params, _ = _parse_managed_params(cfg.get("params", {}))
+    spec, client_params, _timeout, _profile = resolve_managed(cfg)
     check_budget([spec])
     if supervisor is None:
         raise RuntimeError(
@@ -399,13 +548,34 @@ def _fingerprint_default(value: Any) -> str:
     return str(value)
 
 
+def _without_resolved(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Config identity view: drop the auto-sizer's ``resolved`` audit blocks.
+    They are machine-derived (probe numbers, free memory) and injected during
+    assembly, so they must never shift the resume fingerprint."""
+    canonical = dict(cfg)
+    backend = canonical.get("backend")
+    if isinstance(backend, dict) and "resolved" in backend:
+        canonical["backend"] = {k: v for k, v in backend.items() if k != "resolved"}
+    backends = canonical.get("backends")
+    if isinstance(backends, dict):
+        canonical["backends"] = {
+            name: (
+                {k: v for k, v in section.items() if k != "resolved"}
+                if isinstance(section, dict)
+                else section
+            )
+            for name, section in backends.items()
+        }
+    return canonical
+
+
 def _config_identity(cfg: dict[str, Any]) -> tuple[str, dict[str, str]]:
     """(whole-config fingerprint, per-top-level-section hashes) of the run
     config minus the path-only run keys. An emptied run section drops out
     entirely, so the startup ``cache_dir`` default (which mutates cfg) can
     never shift the identity — fresh-run and resume sides compute the same
     values from the same user config regardless of when they call this."""
-    canonical = dict(cfg)
+    canonical = _without_resolved(cfg)
     run_section = canonical.get("run")
     if isinstance(run_section, dict):
         trimmed = {k: v for k, v in run_section.items() if k not in _PATH_ONLY_RUN_KEYS}

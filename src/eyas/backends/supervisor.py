@@ -40,6 +40,12 @@ class ServeSpec:
     tp_size: int = 1
     device: str | None = None  # CUDA_VISIBLE_DEVICES value for the serve process
     serve_args: tuple[str, ...] = ()  # raw `vllm serve` CLI passthrough
+    # Sizing knobs resolved by the preflight sizer; kept apart from serve_args
+    # so explicit declarations stay structured (and feed the serve-spec key).
+    max_model_len: int | None = None
+    max_num_seqs: int | None = None
+    max_num_batched_tokens: int | None = None
+    kv_cache_dtype: str | None = None
 
     def key(self) -> str:
         return json.dumps(
@@ -49,6 +55,10 @@ class ServeSpec:
                 "tp_size": self.tp_size,
                 "device": self.device,
                 "serve_args": list(self.serve_args),
+                "max_model_len": self.max_model_len,
+                "max_num_seqs": self.max_num_seqs,
+                "max_num_batched_tokens": self.max_num_batched_tokens,
+                "kv_cache_dtype": self.kv_cache_dtype,
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -177,8 +187,16 @@ class ServeSupervisor:
             str(spec.gpu_memory_utilization),
             "--tensor-parallel-size",
             str(spec.tp_size),
-            *spec.serve_args,
         ]
+        for flag, value in (
+            ("--max-model-len", spec.max_model_len),
+            ("--max-num-seqs", spec.max_num_seqs),
+            ("--max-num-batched-tokens", spec.max_num_batched_tokens),
+            ("--kv-cache-dtype", spec.kv_cache_dtype),
+        ):
+            if value is not None:
+                cmd.extend([flag, str(value)])
+        cmd.extend(spec.serve_args)
         env = os.environ.copy()
         if spec.device is not None:
             env["CUDA_VISIBLE_DEVICES"] = spec.device

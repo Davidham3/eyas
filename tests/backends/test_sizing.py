@@ -163,6 +163,28 @@ def test_declared_values_always_win_and_are_marked() -> None:
     assert p.kv_cache_dtype == "fp16"
 
 
+def test_slightly_busy_card_keeps_the_default_without_a_shrink_note() -> None:
+    p = size_serving(
+        device=device(48, free_gb=47.5, sm=92, cap=(8, 9), name="L20-48G"),
+        footprint=fp9b(),
+        prompt_upper_bound=8192,
+        declared={},
+    )
+    assert p.gpu_memory_utilization == 0.9
+    assert not any("shrunk" in note for note in p.notes)
+
+
+def test_co_tenancy_shrinks_the_default_and_says_why() -> None:
+    p = size_serving(
+        device=device(48, free_gb=30, sm=92, cap=(8, 9), name="L20-48G"),
+        footprint=fp9b(),
+        prompt_upper_bound=8192,
+        declared={},
+    )
+    assert p.gpu_memory_utilization == pytest.approx(30 / 48)
+    assert any("shrunk" in note and "30.0" in note for note in p.notes)
+
+
 def test_a100_defaults_stay_on_fp16_and_the_large_prefill_tier() -> None:
     p = size_serving(
         device=device(80),

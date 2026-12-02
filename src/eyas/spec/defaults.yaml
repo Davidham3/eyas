@@ -32,11 +32,10 @@ backend:
     model_path: /path/to/Qwen3.5-9B
     gpu_memory_utilization: 0.9
     max_inflight: 512
-    serve_args:
-      - --max-num-batched-tokens
-      - "16384"
-      - --max-num-seqs
-      - "512"
+    # Sizing flags (model length / sequences / batched tokens / KV dtype) are
+    # derived per device by the preflight sizer; serve_args is raw passthrough
+    # for flags the sizer does not own.
+    serve_args: []
   # The 0.1.0 in-process renderer forwarded enable_thinking=False whenever
   # thinking was unset (bool(None)); the serve path omits the field and the
   # Qwen3.5 template then defaults thinking ON. Pin it off so the published

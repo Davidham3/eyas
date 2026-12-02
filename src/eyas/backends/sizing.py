@@ -180,8 +180,8 @@ def size_serving(
         sources["gpu_memory_utilization"] = "declared"
     else:
         util = _DEFAULT_UTILIZATION
-        if free_bytes < total_bytes:
-            util = min(util, free_bytes / total_bytes)
+        if free_bytes < total_bytes and free_bytes / total_bytes < util:
+            util = free_bytes / total_bytes
             notes.append(
                 f"gpu_memory_utilization shrunk to {util:.2f}: only"
                 f" {device.free_memory_gb:.1f} of {device.total_memory_gb:.1f} GiB free"

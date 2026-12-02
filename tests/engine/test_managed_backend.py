@@ -94,6 +94,9 @@ def _params(**overrides: object) -> dict[str, object]:
     base: dict[str, object] = {
         "model_path": "/models/Qwen3.5-2B",
         "gpu_memory_utilization": 0.5,
+        # these tests pin the manual contract; auto sizing has its own suite
+        # (tests/runs/test_runtime_managed.py) with a mocked probe
+        "auto_size": False,
     }
     base.update(overrides)
     return base

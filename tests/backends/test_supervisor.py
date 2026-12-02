@@ -231,6 +231,38 @@ def test_serve_spec_key_is_canonical() -> None:
     assert spec().key() == spec().key()
     assert spec().key() != spec(gpu_memory_utilization=0.8).key()
     assert json.loads(spec().key())["model_path"] == "/models/Qwen3.5-2B"
+    assert spec().key() != spec(max_num_seqs=8).key()
+    assert spec().key() != spec(kv_cache_dtype="fp8").key()
+
+
+def test_launch_command_carries_the_sizing_knobs(tmp_path: Path) -> None:
+    spawn = SpawnRecorder()
+    sup = supervisor(tmp_path, spawn, lambda url: True)
+    sup.ensure(
+        spec(
+            max_model_len=8192,
+            max_num_seqs=42,
+            max_num_batched_tokens=16384,
+            kv_cache_dtype="fp8",
+            serve_args=("--enforce-eager",),
+        )
+    )
+    cmd = spawn.calls[0]["cmd"]
+    tail = cmd[cmd.index("--tensor-parallel-size") :]
+    assert tail == [
+        "--tensor-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "42",
+        "--max-num-batched-tokens",
+        "16384",
+        "--kv-cache-dtype",
+        "fp8",
+        "--enforce-eager",
+    ]
+    sup.stop_all()
 
 
 def test_budget_sum_over_cap_refused() -> None:

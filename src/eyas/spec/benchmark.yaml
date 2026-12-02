@@ -32,29 +32,18 @@ axes:
       backend.params.model_path: /path/to/InternVL3.5-2B
       # InternVL ships custom code (auto_map): the serve needs
       # --trust-remote-code. serve_args is a list and axis overrides REPLACE
-      # it wholesale, so the default flags are restated here; the ape image
-      # cap merges via the combo below (combos apply after the axes).
+      # it wholesale; sizing flags stay out — the preflight sizer owns them.
+      # The ape image cap merges via the combo below (combos apply after the
+      # axes).
       backend.params.serve_args:
-        - --max-num-batched-tokens
-        - "16384"
-        - --max-num-seqs
-        - "512"
         - --trust-remote-code
     ivl4b:
       backend.params.model_path: /path/to/InternVL3.5-4B
       backend.params.serve_args:
-        - --max-num-batched-tokens
-        - "16384"
-        - --max-num-seqs
-        - "512"
         - --trust-remote-code
     ivl8b:
       backend.params.model_path: /path/to/InternVL3.5-8B
       backend.params.serve_args:
-        - --max-num-batched-tokens
-        - "16384"
-        - --max-num-seqs
-        - "512"
         - --trust-remote-code
     q38b:
       # Qwen3.8-27B: same qwen3_5 architecture family as the q3.5 tags, so the
@@ -83,10 +72,6 @@ combos:
   - when: { tag: [ivl2b, ivl4b, ivl8b], method: [ape] }
     set:
       backend.params.serve_args:
-        - --max-num-batched-tokens
-        - "16384"
-        - --max-num-seqs
-        - "512"
         - --trust-remote-code
         - --limit-mm-per-prompt
         - '{"image": 2}'
