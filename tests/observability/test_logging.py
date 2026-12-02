@@ -123,8 +123,33 @@ class TestSetup:
         log = tmp_path / "framework.log"
         setup(file=log)
         setup(file=log)
-        files = [h for h in eyas_logging._sinks if isinstance(h, logging.FileHandler)]
+        files = [
+            h for h in eyas_logging._file_handlers.values() if isinstance(h, logging.FileHandler)
+        ]
         assert len(files) == 1
+
+    def test_parallel_threads_keep_their_own_framework_log(self, tmp_path):
+        """run_plan(parallel=N) cells each wire their run dir's framework.log;
+        a log line follows the emitting thread instead of the last setup call."""
+        main_log = tmp_path / "main" / "framework.log"
+        setup(file=main_log)
+        other_log = tmp_path / "other" / "framework.log"
+        done = threading.Event()
+
+        def cell() -> None:
+            setup(file=other_log)
+            get_logger("demo").info("from the cell")
+            done.set()
+
+        thread = threading.Thread(target=cell)
+        thread.start()
+        get_logger("demo").info("from the main run")
+        assert done.wait(5)
+        thread.join(5)
+        assert drain(5)
+        assert "from the main run" in main_log.read_text(encoding="utf-8")
+        assert "from the cell" in other_log.read_text(encoding="utf-8")
+        assert "from the cell" not in main_log.read_text(encoding="utf-8")
 
     def test_switch_file_closes_previous(self, tmp_path):
         first, second = tmp_path / "a.log", tmp_path / "b.log"

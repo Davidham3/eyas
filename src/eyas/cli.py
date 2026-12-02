@@ -156,6 +156,17 @@ def main(argv: list[str] | None = None) -> int:
             " model_path/budget/device/tp/serve_args)"
         ),
     )
+    sweep_p.add_argument(
+        "--parallel",
+        type=int,
+        default=1,
+        metavar="N",
+        help=(
+            "(--plan mode) run up to N cells at once against the shared serve"
+            " (default 1). Width is the caller's call: too wide queues behind the"
+            " serve's request slots without gaining throughput."
+        ),
+    )
     sweep_p.add_argument("--output-root", help="Output root (default outputs/sweep-<timestamp>)")
     sweep_p.add_argument(
         "--set",
@@ -251,6 +262,10 @@ def _cmd_sweep(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int
         parser.error("--filter only applies to --matrix/--spec")
     if args.dry_run and not (args.matrix or args.spec):
         parser.error("--dry-run only applies to --matrix/--spec")
+    if args.parallel != 1 and not args.plan:
+        parser.error("--parallel only applies to --plan")
+    if args.parallel < 1:
+        parser.error("--parallel must be >= 1")
     if args.spec:
         from eyas.configspec import (
             benchmark_axes_spec,
@@ -333,7 +348,7 @@ def _cmd_sweep(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int
     if args.plan:
         entries = _parse_sweep_plan(Path(args.plan))
         entries = [(apply_overrides(cfg, args.set), run_dir) for cfg, run_dir in entries]
-        outcomes = run_plan(entries)
+        outcomes = run_plan(entries, parallel=args.parallel)
         failed = {k: v for k, v in outcomes.items() if v is not None}
         print(f"plan done: {len(outcomes) - len(failed)}/{len(outcomes)} runs ok")
         for run_dir, err in failed.items():

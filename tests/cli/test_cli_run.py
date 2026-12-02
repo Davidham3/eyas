@@ -113,6 +113,7 @@ class _RuntimeCalls:
 
     def __init__(self) -> None:
         self.plan_entries: list[tuple[dict, Path]] = []
+        self.plan_parallel: int | None = None
         self.sweep_configs: list[dict] = []
         self.sweep_root = None
         self.sweep_share = None
@@ -124,8 +125,9 @@ class _RuntimeCalls:
         from eyas.engine import report as report_mod
         from eyas.engine import runtime
 
-        def _plan(entries, *, continue_on_error=True):
+        def _plan(entries, *, parallel=1, continue_on_error=True):
             self.plan_entries = list(entries)
+            self.plan_parallel = parallel
             return dict(outcomes)
 
         def _sweep(configs, output_root, *, share_backends=False):
@@ -214,6 +216,35 @@ def test_sweep_plan_dispatch_all_ok_prints_summary(
     assert "TABLE[md]" in out
     # only run dirs that actually carry result.json reach the report
     assert calls.report_dirs == [ok_dir]
+
+
+def test_sweep_plan_forwards_the_parallel_width(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls = _RuntimeCalls()
+    calls.patch(monkeypatch, outcomes={}, run_dirs=[])
+    cfg = _write_cfg(tmp_path, "a", 1)
+    plan = tmp_path / "plan.tsv"
+    plan.write_text(f"{cfg}\t{tmp_path / 'runs/a'}\n", encoding="utf-8")
+
+    assert main(["sweep", "--plan", str(plan), "--parallel", "2"]) == 0
+    assert calls.plan_parallel == 2
+    capsys.readouterr()
+
+    assert main(["sweep", "--plan", str(plan)]) == 0
+    assert calls.plan_parallel == 1  # default stays sequential
+
+
+def test_sweep_rejects_parallel_outside_plan_mode(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = _write_cfg(tmp_path, "a", 1)
+    with pytest.raises(SystemExit) as excinfo:
+        main(["sweep", "--config", str(cfg), "--parallel", "2"])
+    assert excinfo.value.code == 2
+    assert "--parallel only applies to --plan" in capsys.readouterr().err
 
 
 def test_sweep_config_dispatch_defaults_output_root_under_outputs(

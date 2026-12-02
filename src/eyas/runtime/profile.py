@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
@@ -34,6 +35,7 @@ class Profiler:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._fh = self.path.open("a", encoding="utf-8")
+        self._lock = threading.Lock()  # parallel cells may share a batch profiler
 
     def emit(self, event: str, **fields: Any) -> None:
         record = {"ts": time.time(), "mono": time.monotonic(), "event": event}
@@ -71,14 +73,16 @@ class Profiler:
 
     def close(self) -> None:
         try:
-            self._fh.close()
+            with self._lock:
+                self._fh.close()
         except OSError:
             pass
 
     def _write(self, record: dict[str, Any]) -> None:
         try:
-            self._fh.write(json.dumps(record, default=str) + "\n")
-            self._fh.flush()
+            with self._lock:
+                self._fh.write(json.dumps(record, default=str) + "\n")
+                self._fh.flush()
         except (OSError, ValueError):
             pass
 

@@ -18,7 +18,8 @@ Conventions:
   current ``sys.stderr``, so a pytest capsys buffer swap is followed automatically)
   — logs are diagnostics, and stdout stays reserved for command products; the
   FileHandler writes run-dir framework.log (full format: timestamp + level + logger
-  name, distinct from the console's bare message lines);
+  name, distinct from the console's bare message lines) and is keyed by the
+  emitting thread, so concurrent cells keep separate run logs;
 - Before setup, INFO level is silent (the "eyas" logger has no handlers, root defaults
   to WARNING) — zero noise for library users, and contract tests exercising components
   directly do not flood the output;
@@ -59,7 +60,9 @@ _PRIORITY_POLL_SEC = 0.5  # writer-thread poll while blocked on the droppable qu
 _STOP = object()
 
 _console_handler: logging.Handler | None = None
-_file_handler: logging.FileHandler | None = None
+_file_handlers: dict[int, logging.FileHandler] = {}  # thread ident -> run log file
+_file_fallback: logging.FileHandler | None = None  # writer-thread notices
+_writer_ident: int | None = None
 _enqueue: _EnqueueHandler | None = None
 _listener: threading.Thread | None = None
 _sinks: list[logging.Handler] = []
@@ -135,6 +138,15 @@ def _handle_all(record: logging.LogRecord) -> None:
     global _sink_errors
     with _sink_lock:
         sinks = list(_sinks)
+        # The run's log file follows the EMITTING thread: parallel cells each
+        # opened their own run-dir framework.log. Writer-thread notices (the
+        # recovery report) have no run of their own and fall back to the most
+        # recently wired file; other unregistered threads stay console-only.
+        file_handler = _file_handlers.get(record.thread)
+        if file_handler is None and record.thread == _writer_ident:
+            file_handler = _file_fallback
+        if file_handler is not None:
+            sinks.append(file_handler)
     for handler in sinks:
         try:
             handler.handle(record)
@@ -149,6 +161,8 @@ def _listen(enqueue: _EnqueueHandler) -> None:
     """Background writer thread: priority-retained records drain first, then
     droppable INFO; every record goes to all sinks. On noticing a drop or
     sink-exception increment, emits the make-up report after recovery."""
+    global _writer_ident
+    _writer_ident = threading.get_ident()
     reported_drops = 0
     reported_sink_errors = 0
     while True:
@@ -231,8 +245,9 @@ def key_event(logger: logging.Logger, msg: str, *args: Any) -> None:
 
 def setup(*, file: Path | None = None, level: int = logging.INFO) -> None:
     """Idempotently configure the "eyas" root logger; repeated calls with the same file
-    have no side effects."""
-    global _console_handler, _file_handler, _enqueue, _listener
+    have no side effects. The file handler is keyed by the CALLING thread, so
+    parallel cells each keep writing their own run-dir framework.log."""
+    global _console_handler, _file_fallback, _enqueue, _listener
 
     logger = logging.getLogger("eyas")
     logger.setLevel(level)
@@ -252,18 +267,20 @@ def setup(*, file: Path | None = None, level: int = logging.INFO) -> None:
         _listener.start()
         atexit.register(drain, 30.0)
 
+    ident = threading.get_ident()
     with _sink_lock:
-        if _file_handler is not None and (
-            file is None or Path(_file_handler.baseFilename) != file.resolve()
-        ):
-            _sinks.remove(_file_handler)
-            _file_handler.close()
-            _file_handler = None
-        if _file_handler is None and file is not None:
+        current = _file_handlers.get(ident)
+        if current is not None and (file is None or Path(current.baseFilename) != file.resolve()):
+            current.close()
+            del _file_handlers[ident]
+            current = None
+        if current is None and file is not None:
             file.parent.mkdir(parents=True, exist_ok=True)
-            _file_handler = logging.FileHandler(file, encoding="utf-8")
-            _file_handler.setFormatter(logging.Formatter(_FILE_FORMAT))
-            _sinks.append(_file_handler)
+            current = logging.FileHandler(file, encoding="utf-8")
+            current.setFormatter(logging.Formatter(_FILE_FORMAT))
+            _file_handlers[ident] = current
+        if current is not None:
+            _file_fallback = current
 
 
 def drain(timeout: float = 10.0) -> bool:
@@ -296,7 +313,8 @@ def sink_error_count() -> int:
 def _reset() -> None:
     """Test helper: stop the writer thread, remove all handlers, restore the
     unconfigured state."""
-    global _console_handler, _file_handler, _enqueue, _listener, _sinks, _sink_errors
+    global _console_handler, _file_fallback, _writer_ident, _enqueue, _listener
+    global _sinks, _sink_errors, _file_handlers
     if _enqueue is not None and _listener is not None and _listener.is_alive():
         _enqueue.q.put(_STOP)
         _listener.join(timeout=5)
@@ -306,13 +324,15 @@ def _reset() -> None:
         handler.close()
     with _sink_lock:
         sinks, _sinks = _sinks, []
-    for handler in sinks:
+        files, _file_handlers = _file_handlers, {}
+    for handler in [*sinks, *files.values()]:
         try:
             handler.close()
         except Exception:
             pass
     _console_handler = None
-    _file_handler = None
+    _file_fallback = None
+    _writer_ident = None
     _enqueue = None
     _listener = None
     with _sink_lock:

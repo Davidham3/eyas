@@ -11,7 +11,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -1090,7 +1092,10 @@ def run_sweep(
 
 
 def run_plan(
-    entries: list[tuple[dict[str, Any], Path]], *, continue_on_error: bool = True
+    entries: list[tuple[dict[str, Any], Path]],
+    *,
+    parallel: int = 1,
+    continue_on_error: bool = True,
 ) -> dict[str, str | None]:
     """Execute a sweep PLAN: explicit (config, run_dir) pairs, one process, one
     shared supervisor — the serve weight-load amortizes across the whole plan
@@ -1099,27 +1104,60 @@ def run_plan(
     ``vllm serve`` per distinct serve spec across the whole plan, torn down in
     the plan's finally.
 
+    ``parallel`` cells run at once (default 1 = sequential). Cells are isolated
+    by run dir (checkpoint, records, profile), and a shared serve starts once
+    no matter how many cells ensure it concurrently. The width is the caller's
+    call: too wide saturates the serve's request slots and per-cell latency
+    climbs without throughput gain.
+
     Unlike run_sweep, a failed run is contained BY DEFAULT: runs are
     checkpoint-isolated (run dir = checkpoint), so one poisoned config must not
     sacrifice an otherwise healthy multi-hour plan. Outcomes map run_dir ->
     None (success) or the error repr; the CLI surfaces any failure as a
-    non-zero exit. ``continue_on_error=False`` restores fail-fast.
+    non-zero exit. ``continue_on_error=False`` restores fail-fast (the first
+    failure cancels cells that have not started and is re-raised after the
+    running ones stop).
     """
+    if parallel < 1:
+        raise ValueError(f"parallel must be >= 1 (got {parallel})")
     supervisor = _shared_supervisor(
         [cfg for cfg, _ in entries], Path(entries[0][1]).parent if entries else Path(".")
     )
     outcomes: dict[str, str | None] = {}
+    outcomes_lock = threading.Lock()
+
+    def _run_one(entry: tuple[dict[str, Any], Path]) -> None:
+        cfg, run_dir = entry
+        name = str(cfg.get("run", {}).get("name", "unnamed"))
+        try:
+            run_experiment(cfg, output_dir=run_dir, supervisor=supervisor)
+            outcome: str | None = None
+        except Exception as exc:  # noqa: BLE001 — contained, counted, re-surfaced by the caller
+            outcome = repr(exc)
+            _log.error("[plan] run %s failed: %r (plan continues)", name, exc)
+            if not continue_on_error:
+                raise
+        with outcomes_lock:
+            outcomes[str(run_dir)] = outcome
+
     try:
-        for index, (cfg, run_dir) in enumerate(entries):
-            name = str(cfg.get("run", {}).get("name", f"entry{index}"))
-            try:
-                run_experiment(cfg, output_dir=run_dir, supervisor=supervisor)
-                outcomes[str(run_dir)] = None
-            except Exception as exc:  # noqa: BLE001 — contained, counted, re-surfaced by the caller
-                outcomes[str(run_dir)] = repr(exc)
-                _log.error("[plan] run %s failed: %r (plan continues)", name, exc)
-                if not continue_on_error:
-                    raise
+        if parallel == 1:
+            for entry in entries:
+                _run_one(entry)
+        else:
+            with ThreadPoolExecutor(max_workers=parallel, thread_name_prefix="eyas-cell") as pool:
+                futures = [pool.submit(_run_one, entry) for entry in entries]
+                failure: BaseException | None = None
+                for index, future in enumerate(futures):
+                    try:
+                        future.result()
+                    except BaseException as exc:  # noqa: BLE001 — re-raised below
+                        if failure is None:
+                            failure = exc
+                            for pending in futures[index + 1 :]:
+                                pending.cancel()
+                if failure is not None:
+                    raise failure
     finally:
         if supervisor is not None:
             supervisor.stop_all()

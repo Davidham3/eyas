@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
@@ -163,8 +164,12 @@ class SqliteRecordStore:
         target = str(path) if path is not None else ":memory:"
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
+        # run_sync drives evaluation coroutines on the resident loop thread, so
+        # the store opened during assembly is used from another thread; the
+        # connection is serialized by _lock instead of being thread-affine.
+        self._lock = threading.Lock()
         try:
-            self._conn = sqlite3.connect(target, timeout=30.0)
+            self._conn = sqlite3.connect(target, timeout=30.0, check_same_thread=False)
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
         except sqlite3.DatabaseError as exc:
@@ -231,11 +236,12 @@ class SqliteRecordStore:
             )
 
     def get(self, prompt_id: str, sample_id: str, split: str) -> SampleOutcome | None:
-        row = self._conn.execute(
-            "SELECT prediction, correct, scores_json, error FROM outcomes"
-            " WHERE namespace=? AND prompt_id=? AND sample_id=? AND split=?",
-            (self.namespace, prompt_id, sample_id, split),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT prediction, correct, scores_json, error FROM outcomes"
+                " WHERE namespace=? AND prompt_id=? AND sample_id=? AND split=?",
+                (self.namespace, prompt_id, sample_id, split),
+            ).fetchone()
         if row is None:
             self.misses += 1
             return None
@@ -253,38 +259,52 @@ class SqliteRecordStore:
         self, outcome: SampleOutcome, prompt_id: str, split: str, *, role: str = "exec"
     ) -> None:
         correct = None if outcome.correct is None else int(outcome.correct)
-        self._conn.execute(
-            "INSERT OR REPLACE INTO outcomes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                self.namespace,
-                prompt_id,
-                outcome.sample_id,
-                split,
-                _encode_prediction(outcome.prediction),
-                correct,
-                json.dumps(dict(outcome.scores), ensure_ascii=False),
-                outcome.error,
-                role,
-            ),
-        )
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO outcomes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    self.namespace,
+                    prompt_id,
+                    outcome.sample_id,
+                    split,
+                    _encode_prediction(outcome.prediction),
+                    correct,
+                    json.dumps(dict(outcome.scores), ensure_ascii=False),
+                    outcome.error,
+                    role,
+                ),
+            )
+            self._conn.commit()
 
     def __len__(self) -> int:
-        return int(
-            self._conn.execute(
-                "SELECT COUNT(*) FROM outcomes WHERE namespace=?", (self.namespace,)
-            ).fetchone()[0]
-        )
+        with self._lock:
+            return int(
+                self._conn.execute(
+                    "SELECT COUNT(*) FROM outcomes WHERE namespace=?", (self.namespace,)
+                ).fetchone()[0]
+            )
 
     def flush(self) -> None:
         """Explicit durability barrier + DEBUG breadcrumb (put already commits;
         the explicit commit makes ``flush`` independently durable)."""
-        self._conn.commit()
-        _log.debug("[store] flush namespace=%s records=%d", self.namespace, len(self))
+        with self._lock:
+            self._conn.commit()
+            count = int(
+                self._conn.execute(
+                    "SELECT COUNT(*) FROM outcomes WHERE namespace=?", (self.namespace,)
+                ).fetchone()[0]
+            )
+        _log.debug("[store] flush namespace=%s records=%d", self.namespace, count)
 
     def close(self) -> None:
-        _log.debug("[store] close namespace=%s records=%d", self.namespace, len(self))
-        self._conn.close()
+        with self._lock:
+            count = int(
+                self._conn.execute(
+                    "SELECT COUNT(*) FROM outcomes WHERE namespace=?", (self.namespace,)
+                ).fetchone()[0]
+            )
+            self._conn.close()
+        _log.debug("[store] close namespace=%s records=%d", self.namespace, count)
 
 
 class EvalModel(ABC):

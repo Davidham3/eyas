@@ -17,6 +17,7 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from collections.abc import Callable, Sequence
@@ -206,20 +207,31 @@ class ServeSupervisor:
         self._poll_sec = poll_sec
         self._live: dict[str, ManagedServe] = {}
         self._history: list[ManagedServe] = []
+        # Parallel cells call ensure() from several threads: one launch per
+        # spec key (a per-key lock makes the others wait for its health gate)
+        # and one stop per serve (stop_all may race a launch that is failing).
+        self._lock = threading.RLock()
+        self._launch_locks: dict[str, threading.Lock] = {}
         # Shared batches point run_dir at the batch root, so serve spans land
         # next to the cells they boot for; ``None`` when profiling is off.
         self.profile = profiler_for(self.run_dir)
 
     def ensure(self, spec: ServeSpec) -> ManagedServe:
-        existing = self._live.get(spec.key())
-        if existing is not None:
-            if existing.proc.poll() is None:
-                return existing
-            self._retire(existing)
-        serve = self._launch(spec)
-        self._live[spec.key()] = serve
-        self._history.append(serve)
-        return serve
+        key = spec.key()
+        with self._lock:
+            launch_lock = self._launch_locks.setdefault(key, threading.Lock())
+        with launch_lock:
+            with self._lock:
+                existing = self._live.get(key)
+                if existing is not None and existing.proc.poll() is None:
+                    return existing
+                if existing is not None:
+                    self._retire(existing)
+            serve = self._launch(spec)
+            with self._lock:
+                self._live[key] = serve
+                self._history.append(serve)
+            return serve
 
     def _launch(self, spec: ServeSpec) -> ManagedServe:
         """One launch, plus the startup ladder: a CUDA graph capture failure
@@ -329,11 +341,16 @@ class ServeSupervisor:
         )
 
     def _retire(self, serve: ManagedServe) -> None:
-        serve.ended_at = time.time()
-        self._live.pop(serve.spec.key(), None)
-        if serve._log_fh is not None:
-            serve._log_fh.close()
-            serve._log_fh = None
+        with self._lock:
+            serve.ended_at = time.time()
+            # Identity, not spec key: the startup ladder stores the degraded
+            # relaunch (eager args) under the ORIGINAL spec's key.
+            for key, live in list(self._live.items()):
+                if live is serve:
+                    self._live.pop(key, None)
+            if serve._log_fh is not None:
+                serve._log_fh.close()
+                serve._log_fh = None
 
     def _stop_serve(self, serve: ManagedServe) -> None:
         if self.profile is not None:
@@ -353,12 +370,16 @@ class ServeSupervisor:
         self._retire(serve)
 
     def stop_all(self) -> None:
-        for serve in list(self._live.values()):
+        with self._lock:
+            serves = list(self._live.values())
+        for serve in serves:
             self._stop_serve(serve)
 
     def table(self) -> list[dict[str, Any]]:
         rows = []
-        for serve in self._history:
+        with self._lock:
+            history = list(self._history)
+        for serve in history:
             ended = serve.ended_at
             rows.append(
                 {

@@ -18,12 +18,15 @@ The pair shared by the inference backends and the Evaluator:
   10min (a dispatched batch can stay at zero completions indefinitely). The
   vllm sliding window / openai gather paths all share the same signals.
 - ``run_sync``: the unified driving loop for synchronous convenience entries — a
-  process-level resident event loop. On first inference the vllm in-process
-  Engine binds resident asyncio tasks such as the output handler to the
-  then-running loop (the handler task is created only once); if every call built
-  a fresh loop via asyncio.run, the second call onwards would wait forever for a
-  response (GPU idle, a silent hang with no logs or errors) — the
-  same long-lived loop must be shared.
+  process-level resident event loop running on its own thread. On first
+  inference the vllm in-process Engine binds resident asyncio tasks such as the
+  output handler to the then-running loop (the handler task is created only
+  once); if every call built a fresh loop via asyncio.run, the second call
+  onwards would wait forever for a response (GPU idle, a silent hang with no
+  logs or errors) — the same long-lived loop must be shared. Coroutines are
+  submitted with ``run_coroutine_threadsafe`` and the caller blocks on the
+  result, so concurrent cells (``run_plan(parallel=N)``) drive one loop at
+  once instead of serializing behind a single ``run_until_complete``.
 
 Scheduling duties NOT in this layer: prompt-major request ordering lives in the
 Evaluator (radix-cache prefix reuse depends on candidate-first expansion); local
@@ -48,11 +51,12 @@ __all__ = ["BatchProgress", "gather_bounded", "gather_cancel_on_error", "run_syn
 _log = get_logger(__name__)
 
 _shared_loop: asyncio.AbstractEventLoop | None = None
+_loop_thread: threading.Thread | None = None
 # Guards loop CREATION only (double-checked): concurrent first callers from
 # multiple threads must share one resident loop — an unlocked check-then-create
 # lets two threads each build a loop, and the engine tasks bound to the losing
-# loop would never be driven again. Loop execution stays single-caller (the
-# framework issues one synchronous call at a time).
+# loop would never be driven again. The loop runs on its own daemon thread, so
+# concurrent callers submit coroutines to it instead of racing run_until_complete.
 _loop_lock = threading.Lock()
 
 
@@ -82,29 +86,81 @@ BATCH_WATCH_INTERVAL_SEC = _env_seconds("EYAS_BATCH_WATCH_INTERVAL_SEC", 30.0)
 BATCH_PROGRESS_MIN_INTERVAL_SEC = _env_seconds("EYAS_BATCH_PROGRESS_MIN_INTERVAL_SEC", 60.0)
 
 
+def _loop_main(loop: asyncio.AbstractEventLoop) -> None:
+    asyncio.set_event_loop(loop)
+    try:
+        while True:
+            try:
+                loop.run_forever()
+                return
+            except KeyboardInterrupt:
+                # A task raised KeyboardInterrupt (fault-injected task crash):
+                # asyncio re-raises it out of run_forever, and the caller already
+                # received it through its future. Keep this loop (and the engine
+                # tasks bound to it) alive for the next submit.
+                continue
+    finally:
+        loop.close()
+
+
+def _resident_loop() -> asyncio.AbstractEventLoop:
+    global _shared_loop, _loop_thread
+    with _loop_lock:
+        if (
+            _shared_loop is not None
+            and not _shared_loop.is_closed()
+            and _loop_thread is not None
+            and _loop_thread.is_alive()
+        ):
+            return _shared_loop
+        stale, _shared_loop, _loop_thread = _shared_loop, None, None
+        if stale is not None and not stale.is_closed():
+            stale.close()
+        loop = asyncio.new_event_loop()
+        _shared_loop = loop
+        _loop_thread = threading.Thread(
+            target=_loop_main, args=(loop,), name="eyas-asyncio", daemon=True
+        )
+        _loop_thread.start()
+        return loop
+
+
 def run_sync[T](awaitable: Coroutine[Any, Any, T]) -> T:
     """Run a coroutine synchronously on the process-level resident event loop
     (all synchronous convenience entries go through here).
 
     Same fail-fast rule as asyncio.run: calling inside a running event loop
-    raises RuntimeError immediately. The loop is created on first call and reused
-    until process exit — the engine's handle_loop / MM preprocessing tasks bind
-    only once and stay alive across evaluate/generate calls.
+    raises RuntimeError immediately. The loop is created on first call and runs
+    on a daemon thread until process exit — the engine's handle_loop / MM
+    preprocessing tasks bind only once and stay alive across evaluate/generate
+    calls, while concurrent callers run their coroutines side by side on that
+    one loop.
     """
-    global _shared_loop
     try:
         asyncio.get_running_loop()
     except RuntimeError:
         pass
     else:
         raise RuntimeError("run_sync cannot be called inside a running event loop")
-    if _shared_loop is None:
-        with _loop_lock:
-            if _shared_loop is None:
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
-                _shared_loop = loop
-    return _shared_loop.run_until_complete(awaitable)
+    loop = _resident_loop()
+    return asyncio.run_coroutine_threadsafe(awaitable, loop).result()
+
+
+def _reset_loop() -> None:
+    """Test helper: stop and close the resident loop thread, restoring the
+    unconfigured state."""
+    global _shared_loop, _loop_thread
+    with _loop_lock:
+        loop, thread = _shared_loop, _loop_thread
+        _shared_loop = None
+        _loop_thread = None
+    if loop is not None:
+        try:
+            loop.call_soon_threadsafe(loop.stop)
+        except RuntimeError:  # already closed
+            pass
+    if thread is not None:
+        thread.join(timeout=5)
 
 
 async def gather_cancel_on_error[T](tasks: Sequence[asyncio.Task[T]]) -> list[T]:

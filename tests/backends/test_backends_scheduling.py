@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -166,29 +167,20 @@ def test_run_sync_concurrent_first_callers_share_one_loop(monkeypatch: pytest.Mo
     loop nobody drives again (the silent-hang shape).
 
     Harness: new_event_loop is slowed to widen the race window deterministically;
-    run_until_complete is serialized because concurrent loop EXECUTION is outside
-    run_sync's contract (the framework issues one synchronous call at a time) —
-    this test pins the creation invariant only."""
+    one creation must be the only one."""
     import threading
     import time
 
-    original_loop = scheduling._shared_loop
-    monkeypatch.setattr(scheduling, "_shared_loop", None)
+    scheduling._reset_loop()
+    calls: list[int] = []
     real_new_loop = asyncio.new_event_loop
 
     def slow_new_loop() -> asyncio.AbstractEventLoop:
+        calls.append(1)
         time.sleep(0.05)  # every racing thread observes None before creation lands
         return real_new_loop()
 
     monkeypatch.setattr(asyncio, "new_event_loop", slow_new_loop)
-    real_run = asyncio.BaseEventLoop.run_until_complete
-    run_lock = threading.Lock()
-
-    def serialized_run(self: asyncio.BaseEventLoop, coro):  # type: ignore[no-untyped-def]
-        with run_lock:
-            return real_run(self, coro)
-
-    monkeypatch.setattr(asyncio.BaseEventLoop, "run_until_complete", serialized_run)
 
     async def probe() -> asyncio.AbstractEventLoop:
         return asyncio.get_running_loop()
@@ -212,11 +204,59 @@ def test_run_sync_concurrent_first_callers_share_one_loop(monkeypatch: pytest.Mo
     try:
         assert not errors, f"worker raised: {errors}"
         assert len(loops) == 4
-        assert all(loop is loops[0] for loop in loops), "first callers created separate loops"
+        assert len(calls) == 1, "concurrent first callers created separate loops"
+        assert all(loop is loops[0] for loop in loops)
         assert loops[0] is scheduling._shared_loop
     finally:
-        if loops and loops[0] is not original_loop and not loops[0].is_closed():
-            loops[0].close()
+        scheduling._reset_loop()
+
+
+def test_run_sync_concurrent_callers_execute_side_by_side():
+    """Two threads drive one resident loop at the same time: each coroutine
+    waits for the other's event, so a serialized loop (the old
+    run_until_complete contract) would time out instead of completing."""
+    scheduling._reset_loop()
+    started_a = asyncio.Event()
+    started_b = asyncio.Event()
+
+    async def alpha() -> str:
+        started_a.set()
+        await asyncio.wait_for(started_b.wait(), 5)
+        return "alpha"
+
+    async def beta() -> str:
+        started_b.set()
+        await asyncio.wait_for(started_a.wait(), 5)
+        return "beta"
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = sorted(pool.map(run_sync, [alpha(), beta()]))
+        assert results == ["alpha", "beta"]
+    finally:
+        scheduling._reset_loop()
+
+
+def test_run_sync_task_crash_keeps_the_resident_loop_alive():
+    """A coroutine raising KeyboardInterrupt (the resume tests' fault injection)
+    reaches its caller, but must not kill the resident loop: asyncio re-raises
+    it out of run_forever, and a dead loop thread under the shared handle would
+    leave every later run_sync waiting on a future that never resolves."""
+    scheduling._reset_loop()
+
+    async def crash() -> None:
+        raise KeyboardInterrupt("synthetic crash")
+
+    async def probe() -> int:
+        return 7
+
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run_sync(crash())
+        assert run_sync(probe()) == 7
+        assert scheduling._loop_thread is not None and scheduling._loop_thread.is_alive()
+    finally:
+        scheduling._reset_loop()
 
 
 # ---------------------------------------------------------------------------
