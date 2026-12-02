@@ -80,6 +80,10 @@ class RecordStore(Protocol):
 
     def put(self, outcome: SampleOutcome, prompt_id: str, split: str) -> None: ...
 
+    def put_many(self, rows: Sequence[tuple[SampleOutcome, str, str]]) -> None:
+        """Bulk write: ``(outcome, prompt_id, split)`` triples in one batch."""
+        ...
+
 
 class InMemoryRecordStore:
     """In-process implementation (contract tests / demos); the run path uses
@@ -92,7 +96,11 @@ class InMemoryRecordStore:
         return self._data.get((prompt_id, sample_id, split))
 
     def put(self, outcome: SampleOutcome, prompt_id: str, split: str) -> None:
-        self._data[(prompt_id, outcome.sample_id, split)] = outcome
+        self.put_many([(outcome, prompt_id, split)])
+
+    def put_many(self, rows: Sequence[tuple[SampleOutcome, str, str]]) -> None:
+        for outcome, prompt_id, split in rows:
+            self._data[(prompt_id, outcome.sample_id, split)] = outcome
 
     def __len__(self) -> int:
         return len(self._data)
@@ -258,23 +266,42 @@ class SqliteRecordStore:
     def put(
         self, outcome: SampleOutcome, prompt_id: str, split: str, *, role: str = "exec"
     ) -> None:
-        correct = None if outcome.correct is None else int(outcome.correct)
-        with self._lock:
-            self._conn.execute(
-                "INSERT OR REPLACE INTO outcomes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    self.namespace,
-                    prompt_id,
-                    outcome.sample_id,
-                    split,
-                    _encode_prediction(outcome.prediction),
-                    correct,
-                    json.dumps(dict(outcome.scores), ensure_ascii=False),
-                    outcome.error,
-                    role,
-                ),
+        self.put_many([(outcome, prompt_id, split)], role=role)
+
+    def put_many(
+        self, rows: Sequence[tuple[SampleOutcome, str, str]], *, role: str = "exec"
+    ) -> None:
+        """One transaction for the whole batch: every row is encoded first (a
+        row that cannot be encoded aborts before any write), then a single
+        ``executemany`` + commit — the per-pass finalize write costs one
+        transaction instead of one per sample. On any failure the transaction
+        rolls back, so the store never holds half a pass."""
+        if not rows:
+            return
+        params = [
+            (
+                self.namespace,
+                prompt_id,
+                outcome.sample_id,
+                split,
+                _encode_prediction(outcome.prediction),
+                None if outcome.correct is None else int(outcome.correct),
+                json.dumps(dict(outcome.scores), ensure_ascii=False),
+                outcome.error,
+                role,
             )
-            self._conn.commit()
+            for outcome, prompt_id, split in rows
+        ]
+        with self._lock:
+            try:
+                self._conn.executemany(
+                    "INSERT OR REPLACE INTO outcomes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    params,
+                )
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
 
     def __len__(self) -> int:
         with self._lock:
@@ -559,6 +586,9 @@ class _EvalPass:
     )
     # judge channel billed per WorkItem: [requests, input_tokens, output_tokens]
     judge_by_item: dict[int, list[int]] = field(default_factory=dict)
+    # durable rows collected during aggregation, persisted by ONE put_many at
+    # finalize (per-row commits made the finalize write O(samples) transactions)
+    durable_rows: list[tuple[SampleOutcome, str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -685,12 +715,14 @@ class Evaluator:
         with profiled(self.profile, "eval_finalize", split=split):
             self._group_scored(acc, scored, split)
             wall = time.monotonic() - t0
-            return [
+            evaluations = [
                 self._evaluation_for_item(
                     item_idx, item, split, round_idx, samples_by_id, objective_keys, wall, acc
                 )
                 for item_idx, item in enumerate(load.items)
             ]
+            self.store.put_many(acc.durable_rows)
+            return evaluations
 
     def _collect_requests(
         self, load: LoadPlan, split: str, samples_by_id: dict[str, Sample], acc: _EvalPass
@@ -844,7 +876,7 @@ class Evaluator:
             error=canonical.error,
         )
         if aggregated:
-            self.store.put(durable, item.prompt.id, split)
+            acc.durable_rows.append((durable, item.prompt.id, split))
         return durable
 
     async def _score_one(

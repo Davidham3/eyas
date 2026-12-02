@@ -289,6 +289,35 @@ def test_schema3_store_refused(tmp_path):
         SqliteRecordStore(path=older)
 
 
+def test_put_many_roundtrips_every_row(store):
+    """Bulk write is the same row format as put: every row round-trips."""
+    store.put_many(
+        [
+            (SampleOutcome("q1", "cat", {"accuracy": 1.0}), "p1", "train"),
+            (SampleOutcome("q2", None, {"parse_fail": 1.0}, error="boom"), "p1", "train"),
+            (SampleOutcome("q1", "cat", {"accuracy": 1.0}), "p2", "test"),
+        ]
+    )
+    first = store.get("p1", "q1", "train")
+    assert first is not None and first.prediction == "cat"
+    failed = store.get("p1", "q2", "train")
+    assert failed is not None and failed.prediction is None and failed.error == "boom"
+    assert store.get("p2", "q1", "test") is not None
+    assert store.get("p1", "q1", "test") is None  # split qualification unchanged
+    assert len(store) == 3
+
+
+def test_put_many_bad_row_writes_nothing(store):
+    """A row that cannot be encoded aborts the batch BEFORE any write: the
+    store never holds half a pass (no partial durable state)."""
+    good = (SampleOutcome("q1", "cat", {"accuracy": 1.0}), "p1", "train")
+    bad = (SampleOutcome("q2", "dog", {"not_json": {1, 2}}), "p1", "train")
+    with pytest.raises(TypeError):
+        store.put_many([good, bad])
+    assert len(store) == 0
+    assert store.get("p1", "q1", "train") is None
+
+
 def test_role_column_roundtrip(tmp_path):
     path = tmp_path / "role.sqlite"
     store = SqliteRecordStore(path=path)

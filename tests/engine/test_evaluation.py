@@ -77,6 +77,22 @@ class DedupToyMCQ(Task):
         return {"accuracy": 1.0 if prediction.value == sample.references["label"] else 0.0}
 
 
+class TenSampleMCQ(DedupToyMCQ):
+    """Ten-sample split: one evaluate pass must persist as ONE bulk write."""
+
+    name = "ten_sample_mcq"
+
+    def load_split(self, split: str) -> Sequence[Sample]:
+        return [
+            Sample(
+                id=f"s{i}",
+                inputs={"question": f"animal {i}", "choices": _CHOICES},
+                references={"label": _CHOICES[i % 2]},
+            )
+            for i in range(10)
+        ]
+
+
 def _backend(
     eval_text: str | None = None, *, dispatched: list[tuple[str, str]] | None = None
 ) -> ScriptedMockBackend:
@@ -204,6 +220,63 @@ def test_judge_channel_shared_pairs_billed_once() -> None:
     assert sum(e.cost.output_tokens for e in evals) == (
         3 * _EVAL_USAGE["completion_tokens"] + 3 * _JUDGE_USAGE["completion_tokens"]
     )
+
+
+def test_batch_durable_writes_go_through_one_put_many(tmp_path: Path, monkeypatch) -> None:
+    """One evaluate pass persists its durable rows in ONE put_many call (one
+    transaction), and the resulting store content equals per-row puts."""
+    labels = {f"s{i}": _CHOICES[i % 2] for i in range(10)}
+
+    def responder(request: ChatRequest, sampling: SamplingConfig, idx: int) -> ChatResponse:
+        return ChatResponse(text=labels[request.request_id])
+
+    prompt = Prompt("Classify the animal.")
+    store = SqliteRecordStore(path=tmp_path / "cache" / "eyas.sqlite")
+    evaluator = make_evaluator(
+        TenSampleMCQ(),
+        ScriptedMockBackend(responder=responder),
+        protocol=IdentityProtocol(),
+        produces=frozenset({"accuracy", "parse_fail"}),
+    )
+    evaluator.store = store
+    batches: list[list[tuple[SampleOutcome, str, str]]] = []
+    real_put_many = store.put_many
+
+    def counting(rows: list[tuple[SampleOutcome, str, str]]) -> None:
+        batches.append(list(rows))
+        real_put_many(rows)
+
+    monkeypatch.setattr(store, "put_many", counting)
+    evals = run_sync(evaluator.aevaluate([prompt], LoadPlan(items=(WorkItem(prompt),)), "train", 0))
+    assert evals[0].scores["accuracy"] == 1.0
+    assert len(batches) == 1  # one transaction for the whole pass
+    assert len(batches[0]) == 10
+    assert len(store) == 10
+    store.close()
+
+
+def test_second_pass_reads_first_pass_durable_rows(tmp_path: Path) -> None:
+    """The finalize write lands before the next pass's collect: evaluating the
+    same plan again is a full store hit with zero re-dispatch."""
+    prompt = Prompt("Classify the animal.")
+    backend = _backend()
+    store = SqliteRecordStore(path=tmp_path / "cache" / "eyas.sqlite")
+    evaluator = make_evaluator(
+        DedupToyMCQ(),
+        backend,
+        protocol=IdentityProtocol(),
+        produces=frozenset({"accuracy", "parse_fail"}),
+    )
+    evaluator.store = store
+    plan = LoadPlan(items=(WorkItem(prompt),))
+    first = run_sync(evaluator.aevaluate([prompt], plan, "train", 0))
+    assert backend.call_count == 3
+    assert len(store) == 3
+    second = run_sync(evaluator.aevaluate([prompt], plan, "train", 1))
+    assert backend.call_count == 3  # collect saw the pass-1 writes
+    assert (store.hits, store.misses) == (3, 3)
+    assert second[0].scores == first[0].scores
+    store.close()
 
 
 def test_media_failure_sentinel_lands_durable_error_row(tmp_path: Path) -> None:
