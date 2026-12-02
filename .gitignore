@@ -44,6 +44,8 @@ models/
 checkpoints/
 cache/
 .cache/
+# tiny metadata-only checkpoint fixtures for the sizer tests
+!tests/fixtures/checkpoints/
 
 # IDE
 .idea/

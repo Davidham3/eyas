@@ -164,6 +164,30 @@ def main(argv: list[str] | None = None) -> int:
         help="Dotted-path overrides (apply to every config, repeatable)",
     )
 
+    doctor_p = sub.add_parser(
+        "doctor",
+        help=(
+            "Probe the device and print the serving profile the auto-sizer would"
+            " derive for a config (dry run: starts no serve, no GPU needed)"
+        ),
+    )
+    doctor_p.add_argument("--config", required=True, help="Experiment config YAML")
+    doctor_p.add_argument(
+        "--device",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Index into the probed device list (default 0)",
+    )
+    doctor_p.add_argument(
+        "--prompt-upper-bound",
+        type=int,
+        default=8192,
+        metavar="TOKENS",
+        help="Longest prompt+generation the task will send (default 8192)",
+    )
+    doctor_p.add_argument("--json", action="store_true", help="Machine-readable output")
+
     gen_p = sub.add_parser(
         "gen-configs",
         help="Export editable cell YAMLs from the packaged spec (escape hatch; products are gitignored)",
@@ -315,6 +339,111 @@ def _cmd_sweep(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int
     run_dirs = run_sweep(configs, output_root, share_backends=args.share_backends)
     print(f"sweep done: {len(run_dirs)} runs, output root: {output_root}")
     print(report_runs(run_dirs, fmt="md"))
+    return 0
+
+
+def _cmd_doctor(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    """Dry preflight: device probe + footprint + sizer, no serve started."""
+    from dataclasses import asdict
+
+    import yaml
+
+    from eyas.backends import probe as probe_mod
+    from eyas.backends.sizing import SizingConflict, read_footprint, size_serving
+
+    raw: Any = {}
+    try:
+        raw = yaml.safe_load(Path(args.config).read_text()) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        parser.error(f"--config {args.config}: {exc}")
+    backend = raw.get("backend") or {}
+    if backend.get("name") not in ("vllm", "vllm-managed"):
+        parser.error(
+            f"--config: doctor sizes managed vllm backends only (backend.name is"
+            f" {backend.get('name')!r})"
+        )
+    params = backend.get("params") or {}
+    model_path = params.get("model_path")
+    if not model_path:
+        parser.error("--config: backend.params.model_path is required")
+
+    try:
+        devices = probe_mod.probe_devices()
+    except RuntimeError as exc:
+        parser.error(str(exc))
+    if not 0 <= args.device < len(devices):
+        parser.error(f"--device {args.device}: probed devices are 0..{len(devices) - 1}")
+    device = devices[args.device]
+
+    try:
+        footprint = read_footprint(model_path)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+
+    declared = {
+        key: params[key]
+        for key in (
+            "gpu_memory_utilization",
+            "max_model_len",
+            "max_num_seqs",
+            "max_num_batched_tokens",
+            "tp_size",
+            "kv_cache_dtype",
+            "max_inflight",
+        )
+        if params.get(key) is not None
+    }
+    try:
+        profile = size_serving(
+            device=device,
+            footprint=footprint,
+            prompt_upper_bound=args.prompt_upper_bound,
+            declared=declared,
+        )
+    except SizingConflict as exc:
+        parser.error(str(exc))
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "device": asdict(device) | {"capability": list(device.capability)},
+                    "footprint": asdict(footprint),
+                    "profile": asdict(profile),
+                },
+                indent=2,
+            )
+        )
+        return 0
+
+    def gib(n: float) -> str:
+        return f"{n / 1024**3:.1f} GiB"
+
+    major, minor = device.capability
+    print(
+        f"device: {device.name} (index {device.index}, {device.total_memory_gb:.1f} GiB"
+        f" total, {device.free_memory_gb:.1f} GiB free, {device.sm_count} SMs, cc {major}.{minor})"
+    )
+    print(
+        f"footprint: {gib(footprint.weight_bytes)} weights ({footprint.source}),"
+        f" {footprint.layers} layers, {footprint.kv_bytes_per_token // 1024} KiB KV/token,"
+        f" max_position={footprint.max_position},"
+        f" quantization={footprint.quantization or 'none'}"
+    )
+    print(
+        "profile:"
+        f" gpu_memory_utilization={profile.gpu_memory_utilization:.2f}"
+        f" max_model_len={profile.max_model_len}"
+        f" max_num_seqs={profile.max_num_seqs}"
+        f" max_num_batched_tokens={profile.max_num_batched_tokens}"
+        f" tp_size={profile.tp_size}"
+        f" kv_cache_dtype={profile.kv_cache_dtype}"
+        f" max_inflight={profile.max_inflight}"
+        f" kv_pool={gib(profile.kv_pool_bytes)}"
+    )
+    print("sources: " + " ".join(f"{k}={v}" for k, v in profile.sources.items()))
+    for note in profile.notes:
+        print(f"note: {note}")
     return 0
 
 
@@ -724,6 +853,7 @@ _COMMANDS: dict[str, Callable[[argparse.ArgumentParser, argparse.Namespace], int
     "report": _cmd_report,
     "status": _cmd_status,
     "sweep": _cmd_sweep,
+    "doctor": _cmd_doctor,
 }
 
 

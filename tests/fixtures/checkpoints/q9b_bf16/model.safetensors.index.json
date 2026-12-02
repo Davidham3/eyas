@@ -1,0 +1,4 @@
+{
+  "metadata": {"total_size": 19306216416},
+  "weight_map": {"model.layers.0.mlp.down_proj.weight": "model.safetensors-00001-of-00004.safetensors"}
+}
