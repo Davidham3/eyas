@@ -72,6 +72,7 @@ SKIP: dict[str, str] = {
     "understanding-results#2": "illustrative run-dir path from a user's own outputs/",
     "understanding-results#3": "analyzer over a recorded batch dir; parser/attribution pinned by tests/observability/test_profile.py",
     "benchmark#0": "installs the vllm/prepare extras and downloads datasets — CI jobs do this on the GPU tier only",
+    "backends#0": "`eyas doctor` probes a real GPU (NVML, torch fallback) and --tune starts vllm serve — GPU tier; the sizer and doctor contract is pinned by tests/backends/test_sizing.py and tests/cli/test_cli_doctor.py",
     "benchmark#1": "bench cell needs model weights + the bench dataset (GPU tier)",
     "benchmark#2": "the seed-43 replicate: same GPU-tier run as benchmark#1",
     "benchmark#3": "gen-configs export + sweep over GPU-tier bench cells",

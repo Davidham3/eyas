@@ -42,6 +42,14 @@
 >
 > The `--tags` restriction is required because this run family measured only the two
 > columns it publishes.
+>
+> **Serving parameters are per run, not per board.** Every vllm cell here ran with
+> `auto_size` on: the A100-80G device is probed and each run's `run_config.json`
+> carries a `backend.resolved` block — the resolved serving profile and the source
+> (`declared` / `derived` / `calibrated`) of every value. This page publishes
+> accuracy and cost; the serving values and throughput of a cell are read from its
+> run directory. To reproduce a cell's serve, run `eyas doctor --config <that
+> run's config>` on the same device.
 > The cells run full-scale splits, the shipped
 > method contracts (hyperparameters, budgets, judging protocol) at bench scale,
 > every cell rendering its own Hugging Face chat template (`hf_template` profile),

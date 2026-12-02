@@ -40,22 +40,72 @@ backend:
   name: vllm                          # sugar for vllm-managed
   params:
     model_path: /path/to/Qwen3.5-9B   # local checkpoint directory
-    gpu_memory_utilization: 0.9       # required, explicit; per-device sums <= 0.95
+    gpu_memory_utilization: 0.9       # declared; per-device sums <= 0.95
     max_inflight: 512                 # client-side concurrency window
-    serve_args:                       # raw `vllm serve` CLI passthrough
-      - --max-num-batched-tokens
-      - "16384"
+    # max_model_len / max_num_seqs / max_num_batched_tokens / kv_cache_dtype
+    # are derived per device unless declared here (see auto_size below)
+    serve_args: []                    # raw `vllm serve` CLI passthrough
   sampling:
     temperature: 0.0
     max_new_tokens: 1024
 ```
 
 - **The serve lifecycle is run-owned.** The framework launches `vllm serve` on a free port, gates readiness on `/v1/models` (fail-fast with the serve log tail on timeout or process death; `serve_timeout_sec`, default 1200, is the health budget), and tears the serve down at run end. Serve logs land in `<run_dir>/serve/`, and the live serve table is echoed into `result.json` and `status.json` (`serves`).
-- **The memory budget is explicit.** `gpu_memory_utilization` is required (no default): it is the fraction of the card's total memory the serve may use. Declared fractions sharing one device must sum to ≤ 0.95 — an over-budget config is refused at assembly, before any serve launches. `tp_size` and `device` (a `CUDA_VISIBLE_DEVICES` value) place the serve on multi-GPU machines.
-- **`serve_args`** passes raw CLI flags straight to `vllm serve` (`--max-model-len`, `--trust-remote-code`, `--limit-mm-per-prompt`, ...). Lists are replaced wholesale by config overrides, so a patch that touches `serve_args` restates the full list.
+- **The memory budget is checked before launch.** A declared `gpu_memory_utilization` sharing one device must sum to ≤ 0.95 across managed serves — an over-budget config is refused at assembly, before any serve launches. `tp_size` and `device` (a `CUDA_VISIBLE_DEVICES` value) place the serve on multi-GPU machines.
+- **`serve_args`** passes raw CLI flags straight to `vllm serve` (`--trust-remote-code`, `--limit-mm-per-prompt`, ...). Lists are replaced wholesale by config overrides, so a patch that touches `serve_args` restates the full list.
 - `max_inflight` is the **client-side in-flight window**: requests slide in continuously, no batch barriers. Raise it until the serve saturates; the `EYAS_MAX_INFLIGHT` environment variable overrides it without touching the config (invalid values fail fast).
 - `prefetch_workers > 0` optionally enables the framework's client-side image prefetch loader: images are read and decoded in worker processes and sent as base64 data URLs, so the request path never waits on disk. Videos always pass through as paths/URLs for the serve to fetch.
-- **Sweeps reuse serves.** In `--spec`/`--matrix` mode (and `--config` mode with `--share-backends`) one supervisor serves the whole sweep: identical serve specs share one `vllm serve`, and every serve is stopped when the sweep ends.
+- **Sweeps reuse serves.** In `--spec`/`--matrix` mode (and `--config` mode with `--share-backends`) one supervisor serves the whole sweep: identical serve specs share one `vllm serve`, and every serve is stopped when the sweep ends. `eyas sweep --plan ... --parallel N` additionally overlaps N cells against that one serve.
+
+### Device-adaptive sizing (`auto_size`)
+
+`auto_size` is on by default: before the serve launches, the framework probes the
+device (NVML, with a torch fallback), reads the checkpoint footprint from
+`config.json` plus the safetensors index, and derives the serving values that a
+different card would otherwise get wrong:
+
+| Knob | How it is derived |
+| --- | --- |
+| `max_model_len` | min(checkpoint max position, the task's prompt/output bound, what the KV budget holds) |
+| `max_num_seqs` | min(KV pool ÷ (max_model_len × KV per token), an SM-count ceiling: 512 on A100-class, 128 mid, 64 small) |
+| `max_num_batched_tokens` | 80 GB cards 32768, 48 GB 16384, smaller 8192 |
+| `kv_cache_dtype` | `fp8` when fp16 KV would fit fewer than half the target sequence width and the card supports fp8 KV (compute capability ≥ 8.9); otherwise `fp16` with a note saying why it was skipped |
+| `gpu_memory_utilization` | 0.9, shrunk to the actually-free fraction when the card already carries other processes |
+| `max_inflight` | the resolved `max_num_seqs`, until the calibration burst measures a better window (see below) |
+| `cell_parallel` | 2 when the KV pool holds at least two sequences and the card has ≥ 64 SMs; otherwise 1 (the width batch plans pass to `--parallel`) |
+
+Declarations always win, and a declaration that cannot fit on the card fails fast
+with the number that does fit (e.g. "declared max_num_seqs=512 … at most
+max_num_seqs=42 fit at max_model_len=8192 with fp8 KV"). Nothing is silently
+clamped. Set `backend.params.auto_size: false` to get the old manual contract
+then: every sizing value must be declared.
+
+Every run writes the outcome to `run_config.json` as `backend.resolved` — probed
+device, checkpoint footprint, the resolved profile, and a `sources` map marking
+each value `declared` or `derived` (plus calibration/step-down notes). That block
+follows the config into the run directory and is the authoritative record of how
+a run was served.
+
+To see the derivation without starting a serve:
+
+```bash
+uv run eyas doctor --config configs/tutorial_textvqa_opro.yaml        # human summary
+uv run eyas doctor --config configs/tutorial_textvqa_opro.yaml --json # machine-readable
+uv run eyas doctor --config configs/tutorial_textvqa_opro.yaml --tune # + vllm bench sweep serve
+```
+
+**Calibration.** Once the serve is warm, the framework sends a short synthetic
+burst (50 requests, 10–30 s) and records `rps`, `p50` and a recommended client
+window. That window replaces the derived `max_inflight` only when the config did
+not declare one, and the swap is recorded in `backend.resolved`. Disable it with
+`backend.params.calibrate: false`.
+
+**Startup ladder.** If CUDA-graph capture fails, the serve is relaunched once
+with `--enforce-eager` and the degradation is recorded in the serve table. A
+startup OOM / KV shortage is translated into the actionable number (lower
+`max_num_seqs`, enable fp8 KV, or add a GPU or raise `tp_size`) instead of a raw
+vLLM traceback. `VLLM_ENABLE_STARTUP_PLAN=1` is injected so repeat starts can
+reuse vLLM's startup plan when model, config, card and version fingerprint match.
 
 #### WSL2 and small GPUs
 
@@ -68,12 +118,13 @@ results; slightly slower host-to-device staging). This is a vLLM variable, not a
 one; native Linux is unaffected, and native Windows has no official vLLM build (its
 WSL2/Docker path hits the same limitation).
 
-**Small cards:** `gpu_memory_utilization` is an explicit fraction of the card's total
-memory — nothing is auto-folded. On an 8 GB card shared with a desktop, declare a
-fraction that leaves the desktop its share, and cap `--max-model-len` /
-`--max-num-seqs` / `--max-num-batched-tokens` through `serve_args`. Measured here: a 2B
-INT4 (compressed-tensors) model over 74 pet images peaked at 7.4 of 8.2 GB and finished in
-223 s; a 4B INT4 model needs noticeably more headroom.
+**Small cards:** with `auto_size` on, the sizer fits the checkpoint into the free
+fraction of the card and reports the values it chose; declare
+`gpu_memory_utilization` lower when the card is shared with a desktop, and the KV
+budget shrinks accordingly. Measured here: a 2B INT4 (compressed-tensors) model
+over 74 pet images peaked at 7.4 of 8.2 GB and finished in 223 s; a 4B INT4 model
+needs noticeably more headroom. If a declared value cannot fit, the error names
+the value that can.
 
 ### OpenAI-compatible endpoints (`openai`)
 

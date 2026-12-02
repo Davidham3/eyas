@@ -51,6 +51,28 @@ them (one client per role), and the demos a task declares (one declared source p
 - `scripts/aggregate_bench_results.py`: `--tags` restricts `bench-effect` / `headline` to a
   column subset (e.g. `--sweep <family> --tags q2b,q9b`); omitting it keeps the previous
   default columns.
+- **Device-adaptive serving (`auto_size`, default on)**: the managed backend probes the
+  device (NVML, torch fallback) and reads the checkpoint footprint to derive
+  `max_model_len`, `max_num_seqs`, `max_num_batched_tokens`, the KV dtype (fp8 auto on
+  compute capability ≥ 8.9 when the fp16 pool is tight) and a cell-parallel width.
+  Declarations still win; an unsatisfiable one fails fast with the number that fits.
+  Every run records the derivation (probed device, footprint, resolved profile, per-value
+  `declared` / `derived` / `calibrated` sources) as `backend.resolved` in
+  `run_config.json`. `auto_size: false` restores the manual contract.
+- **`eyas doctor`**: preflight sizing without a serve — `--json` for scripts, `--tune` to
+  hand a profile to `vllm bench sweep serve`.
+- **Startup ladder and calibration**: a CUDA-graph capture failure relaunches once with
+  `--enforce-eager` (recorded as degraded); startup OOM/KV shortages become the
+  actionable number instead of a raw vLLM traceback; `VLLM_ENABLE_STARTUP_PLAN=1` is
+  injected for reuse across restarts. A 50-request burst after warm-up measures real
+  throughput and fills `max_inflight` when the config left it unset
+  (`backend.params.calibrate: false` disables it).
+- **Cell-level parallelism**: `run_plan(..., parallel=N)` runs N cells concurrently
+  against one shared serve (failures stay contained per cell), exposed as
+  `eyas sweep --plan ... --parallel N`. The default stays sequential; batch plans use
+  the sizer's `cell_parallel` width.
+- **Batched record-store writes**: evaluation durable rows are written once at
+  `eval_finalize` through a single `put_many` transaction instead of per-row commits.
 
 ### Changed
 
