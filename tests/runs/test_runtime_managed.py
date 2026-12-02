@@ -150,6 +150,7 @@ def test_resolved_block_is_written_on_the_backend_section(monkeypatch, tmp_path:
     assert payload["device"]["name"] == "NVIDIA L20"
     assert payload["profile"]["max_model_len"] == 8192
     assert payload["profile"]["sources"]["max_num_seqs"] == "derived"
+    assert payload["profile"]["cell_parallel"] == 2
 
 
 def test_config_fingerprint_ignores_the_resolved_block() -> None:

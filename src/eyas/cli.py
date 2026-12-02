@@ -491,6 +491,7 @@ def _cmd_doctor(parser: argparse.ArgumentParser, args: argparse.Namespace) -> in
         f" tp_size={profile.tp_size}"
         f" kv_cache_dtype={profile.kv_cache_dtype}"
         f" max_inflight={profile.max_inflight}"
+        f" cell_parallel={profile.cell_parallel}"
         f" kv_pool={gib(profile.kv_pool_bytes)}"
     )
     print("sources: " + " ".join(f"{k}={v}" for k, v in profile.sources.items()))
