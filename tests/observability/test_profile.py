@@ -223,6 +223,122 @@ def test_run_experiment_writes_phase_spans(tmp_path: Path, monkeypatch: pytest.M
     assert entries[-1]["status"] == "ok"
 
 
+def test_analyzer_parallel_cells_withhold_phase_table(tmp_path: Path) -> None:
+    analyzer = _load_analyzer()
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "gpu_util.csv").write_text(
+        "epoch,iso,util_gpu_pct,mem_used_mib,mem_total_mib,power_w,sm_clock_mhz,temp_c\n"
+        + "".join(f"{1000 + i},x,90,0,0,0,0,0\n" for i in range(60)),
+        encoding="utf-8",
+    )
+
+    def write_cell(dirname: str, name: str, start: float, end: float) -> None:
+        cell = job / dirname
+        cell.mkdir()
+        rows = [
+            {"ts": start, "mono": 0.0, "event": "cell_start", "name": name},
+            {
+                "ts": start + 1,
+                "mono": 1.0,
+                "event": "eval_generate",
+                "start": start + 1,
+                "end": start + 20,
+                "duration_s": 19.0,
+                "status": "ok",
+            },
+            {"ts": end, "mono": 2.0, "event": "cell_end", "status": "ok"},
+        ]
+        (cell / "profile.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+        )
+
+    # A runs 1000-1040, B starts at 1010: genuine overlap
+    write_cell("00-a", "cell_a", 1000.0, 1040.0)
+    write_cell("01-b", "cell_b", 1010.0, 1035.0)
+    report = analyzer.analyze(job, threshold=20.0, min_idle=0.0, top=5)
+    entry = report["jobs"][0]
+    assert entry["mode"] == "parallel"
+    assert entry["max_concurrency"] == 2
+    assert [c["name"] for c in entry["cells"]] == ["cell_a", "cell_b"]
+    assert entry["cells"][0]["seconds"] == pytest.approx(40.0)
+    assert entry["phases"] == []
+    # job-level numbers stay valid at width>1
+    assert entry["mean_util"] == pytest.approx(90.0)
+    assert entry["idle_windows"] == []
+
+
+def test_analyzer_sequential_cells_keep_phase_table(tmp_path: Path) -> None:
+    analyzer = _load_analyzer()
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "gpu_util.csv").write_text(
+        "epoch,iso,util_gpu_pct,mem_used_mib,mem_total_mib,power_w,sm_clock_mhz,temp_c\n"
+        + "".join(f"{1000 + i},x,90,0,0,0,0,0\n" for i in range(60)),
+        encoding="utf-8",
+    )
+
+    def write_cell(dirname: str, name: str, start: float, end: float) -> None:
+        cell = job / dirname
+        cell.mkdir()
+        rows = [
+            {"ts": start, "mono": 0.0, "event": "cell_start", "name": name},
+            {
+                "ts": start + 1,
+                "mono": 1.0,
+                "event": "eval_generate",
+                "start": start + 1,
+                "end": start + 20,
+                "duration_s": 19.0,
+                "status": "ok",
+            },
+            {"ts": end, "mono": 2.0, "event": "cell_end", "status": "ok"},
+        ]
+        (cell / "profile.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+        )
+
+    write_cell("00-a", "cell_a", 1000.0, 1020.0)
+    write_cell("01-b", "cell_b", 1020.0, 1040.0)  # touches, does not overlap
+    report = analyzer.analyze(job, threshold=20.0, min_idle=0.0, top=5)
+    entry = report["jobs"][0]
+    assert entry["mode"] == "sequential"
+    assert entry["max_concurrency"] == 1
+    assert len(entry["cells"]) == 2
+    assert entry["phases"][0]["name"].startswith("eval_generate")
+
+
+def test_parallel_idle_attribution_names_active_cells(tmp_path: Path) -> None:
+    analyzer = _load_analyzer()
+    job = tmp_path / "job"
+    job.mkdir()
+    # GPU idle through the whole overlap: both cells are on CPU
+    (job / "gpu_util.csv").write_text(
+        "epoch,iso,util_gpu_pct,mem_used_mib,mem_total_mib,power_w,sm_clock_mhz,temp_c\n"
+        + "".join(f"{1000 + i},x,5,0,0,0,0,0\n" for i in range(60)),
+        encoding="utf-8",
+    )
+    for dirname, name, start, end in (
+        ("00-a", "cell_a", 1000, 1040),
+        ("01-b", "cell_b", 1010, 1035),
+    ):
+        cell = job / dirname
+        cell.mkdir()
+        rows = [
+            {"ts": float(start), "mono": 0.0, "event": "cell_start", "name": name},
+            {"ts": float(end), "mono": 1.0, "event": "cell_end", "status": "ok"},
+        ]
+        (cell / "profile.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+        )
+    report = analyzer.analyze(job, threshold=20.0, min_idle=5.0, top=5)
+    entry = report["jobs"][0]
+    assert entry["mode"] == "parallel"
+    top = entry["idle_windows"][0]
+    assert "ambiguous" in top["attribution"]
+    assert "cell_a" in top["attribution"] and "cell_b" in top["attribution"]
+
+
 def test_analyzer_parse_plan_reads_run_dirs(tmp_path: Path) -> None:
     analyzer = _load_analyzer()
     plan = tmp_path / "batch.plan"

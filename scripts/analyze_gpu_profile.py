@@ -14,6 +14,12 @@ and reports the idle fraction, the longest idle windows with the phase each
 one overlaps, and a per-phase utilization table. Everything joins on epoch
 seconds, so the container's TZ never enters the arithmetic.
 
+Width boundary: when cell windows overlap (``eyas sweep --plan --parallel N``
+with N > 1), the per-phase util table is withheld and idle attribution turns
+job-level, because a sample inside one cell's span may be another cell's
+traffic. Job-level util, idle fraction and per-cell wall stay valid. The mode
+is detected from the ``cell_start``/``cell_end`` markers, not declared.
+
 Usage:
     python scripts/analyze_gpu_profile.py --run-dir <dir> [--plan plan.tsv]
         [--threshold 20] [--min-idle 5] [--top 10]
@@ -45,6 +51,13 @@ class Sample:
 
 @dataclass(frozen=True)
 class Span:
+    name: str
+    start: float
+    end: float
+
+
+@dataclass(frozen=True)
+class CellWindow:
     name: str
     start: float
     end: float
@@ -107,6 +120,57 @@ def parse_profile(path: Path) -> list[Span]:
             label += "[" + ",".join(f"{k}={v}" for k, v in sorted(fields.items())) + "]"
         spans.append(Span(label, float(start), float(end)))
     return spans
+
+
+def parse_cell_window(path: Path) -> CellWindow | None:
+    """A run's own wall window from its ``cell_start``/``cell_end`` markers.
+
+    A killed run has no ``cell_end``; the file's span extent stands in so a
+    crashed cell still counts toward the concurrency check.
+    """
+    start: float | None = None
+    end: float | None = None
+    first = last = None
+    name = path.parent.name
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        ts = record.get("ts")
+        if isinstance(ts, (int, float)):
+            first = float(ts) if first is None else min(first, float(ts))
+            last = float(ts) if last is None else max(last, float(ts))
+        if record.get("event") == "cell_start" and isinstance(ts, (int, float)):
+            start = float(ts)
+            name = str(record.get("name") or name)
+        elif record.get("event") == "cell_end" and isinstance(ts, (int, float)):
+            end = float(ts)
+    if start is None or last is None:
+        return None
+    return CellWindow(name, start, max(start, float(end if end is not None else last)))
+
+
+def max_concurrency(windows: list[CellWindow]) -> int:
+    """Peak number of cell windows alive at once (1 = strictly sequential)."""
+    events = [(w.start, 1) for w in windows] + [(w.end, -1) for w in windows]
+    events.sort(key=lambda e: (e[0], e[1]))  # an end and a start at one epoch touch, not overlap
+    active = peak = 0
+    for _epoch, delta in events:
+        active += delta
+        peak = max(peak, active)
+    return peak
+
+
+def _parallel_attribution(window: tuple[float, float, float], cells: list[CellWindow]) -> str:
+    start, end, _ = window
+    active = [w.name for w in cells if w.start < end and w.end > start]
+    if len(active) > 1:
+        names = ", ".join(active[:4]) + (", ..." if len(active) > 4 else "")
+        return f"ambiguous: {len(active)} cells active ({names}); phase attribution needs width=1"
+    if active:
+        return f"{active[0]} (only cell active)"
+    return "unattributed (no cell window overlaps)"
 
 
 def parse_trace_busy(path: Path) -> list[Span]:
@@ -244,9 +308,10 @@ def analyze(
         if not samples:
             continue
         job_root = gpu_path.parent
-        profiles = [parse_profile(p) for p in profile_files if job_root in p.parents] or [
-            parse_profile(p) for p in profile_files
-        ]
+        job_profiles = [p for p in profile_files if job_root in p.parents] or profile_files
+        profiles = [parse_profile(p) for p in job_profiles]
+        cells = [w for w in (parse_cell_window(p) for p in job_profiles) if w is not None]
+        concurrency = max_concurrency(cells)
         spans = [s for group in profiles for s in group]
         fallback = False
         if not spans:
@@ -263,17 +328,38 @@ def analyze(
             "median_util": statistics.median(utils),
             "idle_pct": 100.0 * sum(u < threshold for u in utils) / len(utils),
             "busy_source": "trace" if fallback else ("profile" if spans else "none"),
+            "mode": "parallel" if concurrency > 1 else "sequential",
+            "max_concurrency": concurrency,
+            "cells": [
+                {
+                    "name": cell.name,
+                    "start": cell.start,
+                    "end": cell.end,
+                    "seconds": cell.end - cell.start,
+                }
+                for cell in sorted(cells, key=lambda c: c.start)
+            ],
             "idle_windows": [
                 {
                     "start": start,
                     "end": end,
                     "seconds": end - start,
                     "mean_util": mean,
-                    "attribution": _attribute((start, end, mean), spans),
+                    "attribution": (
+                        _parallel_attribution((start, end, mean), cells)
+                        if concurrency > 1
+                        else _attribute((start, end, mean), spans)
+                    ),
                 }
                 for start, end, mean in windows
             ],
-            "phases": phase_table(samples, spans, threshold) if spans and not fallback else [],
+            # width>1: overlapping spans make "util during phase X" mix another
+            # cell's traffic, so the phase table is withheld rather than fudged
+            "phases": (
+                phase_table(samples, spans, threshold)
+                if spans and not fallback and concurrency <= 1
+                else []
+            ),
         }
         report["jobs"].append(job)
     report["threshold"] = threshold
@@ -296,6 +382,18 @@ def render(report: dict[str, Any]) -> str:
             f"  idle(<{report['threshold']:.0f}%) {job['idle_pct']:.1f}%"
             f"  busy map: {job['busy_source']}"
         )
+        lines.append(f"  mode: {job['mode']} (max cell concurrency {job['max_concurrency']})")
+        if job["mode"] == "parallel":
+            lines.append(
+                "  width>1: per-phase util table withheld (overlapping cells mix);"
+                " idle attribution is job-level"
+            )
+        if job["cells"]:
+            lines.append("  cells:")
+            for cell in job["cells"]:
+                lines.append(
+                    f"    {cell['name'][:48]:48s} {cell['seconds']:8.0f}s  {_iso(cell['start'])}"
+                )
         if job["idle_windows"]:
             lines.append(f"  idle windows ≥ {report['min_idle_sec']:.0f}s:")
             for window in job["idle_windows"]:
