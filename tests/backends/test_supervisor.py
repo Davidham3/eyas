@@ -303,3 +303,78 @@ def test_managed_serve_dataclass_fields(tmp_path: Path) -> None:
     assert serve.spec == spec()
     assert serve.started_at > 0
     sup.stop_all()
+
+
+def _scripted_spawn(script: list[tuple[str, FakeProc]]) -> SpawnRecorder:
+    """Spawn fake whose successive launches write different log text and return
+    different procs ("die at startup, then come up healthy")."""
+
+    class ScriptedSpawn(SpawnRecorder):
+        def __init__(self) -> None:
+            super().__init__()
+            self._pending = iter(script)
+
+        def __call__(self, cmd: list[str], env: dict[str, str], log_fh: Any) -> FakeProc:
+            self.calls.append({"cmd": cmd, "env": env})
+            text, proc = next(self._pending)
+            if text:
+                log_fh.write(text)
+            log_fh.flush()
+            return proc
+
+    return ScriptedSpawn()
+
+
+def test_startup_injects_the_vllm_startup_plan_cache(tmp_path: Path) -> None:
+    spawn = SpawnRecorder()
+    sup = supervisor(tmp_path, spawn, lambda url: True)
+    sup.ensure(spec())
+    assert spawn.calls[0]["env"]["VLLM_ENABLE_STARTUP_PLAN"] == "1"
+    sup.stop_all()
+
+
+def test_cuda_graph_failure_relaunches_once_with_enforce_eager(tmp_path: Path) -> None:
+    spawn = _scripted_spawn(
+        [
+            ("RuntimeError: CUDA graph capture failed for batch size 512\n", FakeProc(alive=False)),
+            ("", FakeProc()),
+        ]
+    )
+    sup = supervisor(tmp_path, spawn, lambda url: True)
+    serve = sup.ensure(spec())
+    assert len(spawn.calls) == 2
+    assert "--enforce-eager" not in spawn.calls[0]["cmd"]
+    assert spawn.calls[1]["cmd"][-1] == "--enforce-eager"
+    assert serve.degraded is True
+    assert "CUDA graph" in (serve.degraded_reason or "")
+    assert sup.table()[0]["degraded"] is True
+    sup.stop_all()
+
+
+def test_a_second_graph_failure_is_not_retried_again(tmp_path: Path) -> None:
+    spawn = _scripted_spawn([("RuntimeError: CUDA graph capture failed\n", FakeProc(alive=False))])
+    sup = supervisor(tmp_path, spawn, lambda url: True)
+    with pytest.raises(RuntimeError, match="died at startup"):
+        sup.ensure(spec(serve_args=("--enforce-eager",)))
+    assert len(spawn.calls) == 1
+
+
+def test_kv_shortfall_raises_with_the_engine_estimate_and_ways_out(tmp_path: Path) -> None:
+    spawn = _scripted_spawn(
+        [
+            (
+                "ValueError: To serve at least one request the engine reports"
+                " estimated maximum model length is 4096 tokens\n",
+                FakeProc(alive=False),
+            )
+        ]
+    )
+    sup = supervisor(tmp_path, spawn, lambda url: True)
+    with pytest.raises(RuntimeError) as exc:
+        sup.ensure(spec())
+    message = str(exc.value)
+    assert "4096" in message
+    assert "max_model_len" in message
+    assert "fp8" in message
+    assert "GPU" in message
+    assert len(spawn.calls) == 1

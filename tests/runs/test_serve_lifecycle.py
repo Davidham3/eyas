@@ -211,6 +211,8 @@ def test_result_json_serves_table_is_complete(tmp_path, fake_serves):
         "port",
         "log",
         "status",
+        "degraded",
+        "degraded_reason",
         "wall_sec",
     }
     assert row["model_path"] == "/models/Qwen3.5-2B"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -187,6 +188,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Longest prompt+generation the task will send (default 8192)",
     )
     doctor_p.add_argument("--json", action="store_true", help="Machine-readable output")
+    doctor_p.add_argument(
+        "--tune",
+        action="store_true",
+        help=(
+            "After sizing, sweep max_num_seqs x request_rate with"
+            " `vllm bench sweep serve` (spends GPU time; off by default)"
+        ),
+    )
 
     gen_p = sub.add_parser(
         "gen-configs",
@@ -342,6 +351,30 @@ def _cmd_sweep(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int
     return 0
 
 
+def _tune_command(model_path: str, profile: Any) -> list[str]:
+    """The heavy calibration: vllm's own serve sweep over a sequence-count
+    ladder bounded by the derived width, at the derived context length."""
+    candidates = sorted(
+        {min(profile.max_num_seqs, n) for n in (1, 2, 4, 8, 16, 32, 64, 128, 256, 512)}
+    )
+    return [
+        sys.executable,
+        "-m",
+        "vllm",
+        "bench",
+        "sweep",
+        "serve",
+        "--model",
+        str(model_path),
+        "--max-model-len",
+        str(profile.max_model_len),
+        "--max-num-seqs",
+        ",".join(str(n) for n in candidates),
+        "--request-rate",
+        "inf",
+    ]
+
+
 def _cmd_doctor(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     """Dry preflight: device probe + footprint + sizer, no serve started."""
     from dataclasses import asdict
@@ -403,17 +436,21 @@ def _cmd_doctor(parser: argparse.ArgumentParser, args: argparse.Namespace) -> in
     except SizingConflict as exc:
         parser.error(str(exc))
 
+    tune_cmd = _tune_command(model_path, profile) if args.tune else None
+    if tune_cmd is not None:
+        print("tune: " + " ".join(tune_cmd))
+        rc = subprocess.run(tune_cmd, check=False).returncode
+        print(f"tune: exited {rc}")
+
     if args.json:
-        print(
-            json.dumps(
-                {
-                    "device": asdict(device) | {"capability": list(device.capability)},
-                    "footprint": asdict(footprint),
-                    "profile": asdict(profile),
-                },
-                indent=2,
-            )
-        )
+        payload = {
+            "device": asdict(device) | {"capability": list(device.capability)},
+            "footprint": asdict(footprint),
+            "profile": asdict(profile),
+        }
+        if tune_cmd is not None:
+            payload["tune_command"] = tune_cmd
+        print(json.dumps(payload, indent=2))
         return 0
 
     def gib(n: float) -> str:

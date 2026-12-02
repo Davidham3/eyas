@@ -574,6 +574,66 @@ class OpenAIBackend(InferenceBackend):
             f"OpenAI backend still failing after {self.max_retries} retries: {last}"
         )
 
+    def calibrate(self, samples: int = 50, *, max_tokens: int = 8) -> dict[str, Any]:
+        """Short synthetic burst against a warm serve; recommends an in-flight
+        window and never writes the request cache.
+
+        Requests run through a thread pool sized to the current window, so the
+        measurement reflects this deployment's queueing. The recommendation is
+        Little's law on the measured p50 latency with 20% headroom; the caller
+        treats it as advisory and only logs failures.
+        """
+        import math
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        import httpx
+
+        payload = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": "ping"}],
+            "max_tokens": max_tokens,
+            "temperature": 0.0,
+        }
+        url = self.base_url + "chat/completions"
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        timeout = min(self.timeout, 120.0)
+
+        def one(client: httpx.Client) -> float:
+            started = time.monotonic()
+            resp = client.post(url, json=payload, headers=headers)
+            resp.raise_for_status()
+            return time.monotonic() - started
+
+        latencies: list[float] = []
+        failures = 0
+        workers = max(1, min(self.max_inflight, samples))
+        started = time.monotonic()
+        with httpx.Client(transport=self._transport, timeout=timeout) as client:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = [pool.submit(one, client) for _ in range(samples)]
+                for future in futures:
+                    try:
+                        latencies.append(future.result())
+                    except Exception:  # noqa: BLE001 — counted, surfaced as a ratio
+                        failures += 1
+        wall = time.monotonic() - started
+        if not latencies:
+            raise RuntimeError(f"calibration: all {samples} synthetic requests failed")
+        latencies.sort()
+        p50 = latencies[len(latencies) // 2]
+        rps = len(latencies) / wall if wall > 0 else 0.0
+        recommended = max(1, min(4096, math.ceil(rps * p50 * 1.2)))
+        return {
+            "samples": samples,
+            "succeeded": len(latencies),
+            "failed": failures,
+            "wall_sec": round(wall, 3),
+            "rps": round(rps, 3),
+            "p50_latency_sec": round(p50, 4),
+            "recommended_inflight": recommended,
+        }
+
     def close(self) -> None:
         """Release the prefetch process pool at run end (Y18).
 

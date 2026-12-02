@@ -13,24 +13,33 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import time
 import urllib.request
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from eyas import watchdog
+from eyas.logging import get_logger, key_event
 from eyas.runtime.profile import profiled, profiler_for
 
 __all__ = ["ManagedServe", "ServeSpec", "ServeSupervisor", "check_budget"]
 
+_log = get_logger(__name__)
+
 _LOG_TAIL_LINES = 60
 _TERMINATE_WAIT_SEC = 10.0
 _BUDGET_EPSILON = 1e-9  # 0.5 + 0.45 must read as 0.95, not 0.9500000000000001
+# startup ladder: vLLM 0.29 falls over during CUDA graph capture on some
+# driver/container combinations; --enforce-eager trades the graph for a launch.
+_EAGER_RETRY_ARG = "--enforce-eager"
+_KV_ESTIMATE_RE = re.compile(r"estimated maximum model length is (\d+)", re.IGNORECASE)
+_GRAPH_MARKERS = ("cuda graph", "cudagraph")
 
 
 @dataclass(frozen=True)
@@ -75,7 +84,53 @@ class ManagedServe:
     proc: Any
     started_at: float
     ended_at: float | None = None
+    # set when the startup ladder had to relaunch with a fallback flag
+    degraded: bool = False
+    degraded_reason: str | None = None
+    # filled by the client's short calibration; survives across cells that
+    # reuse this serve inside one sweep
+    calibration: dict[str, Any] | None = None
     _log_fh: Any = field(default=None, repr=False)
+
+
+class _StartupFailure(RuntimeError):
+    """Serve died (or never became healthy); carries the log text so the
+    ladder can classify the cause before surfacing it."""
+
+    def __init__(self, message: str, log_text: str) -> None:
+        super().__init__(message)
+        self.log_text = log_text
+
+
+def _read_log(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _classify_startup_failure(log_text: str) -> str | None:
+    """'kv' when vLLM's own estimate says nothing fits; 'graph' when CUDA
+    graph capture failed; None when the cause is unrecognised."""
+    if _KV_ESTIMATE_RE.search(log_text):
+        return "kv"
+    low = log_text.lower()
+    if any(marker in low for marker in _GRAPH_MARKERS) and (
+        "fail" in low or "error" in low or "exception" in low
+    ):
+        return "graph"
+    return None
+
+
+def _kv_advice(log_text: str) -> str:
+    match = _KV_ESTIMATE_RE.search(log_text)
+    estimate = match.group(1) if match else "unknown"
+    return (
+        f"vllm serve cannot hold the requested KV budget: the engine estimates"
+        f" a maximum model length of {estimate}. Reduce max_model_len (or let"
+        f" auto_size derive it), enable fp8 KV (--kv-cache-dtype fp8), or add a"
+        f" GPU (tp_size=2)."
+    )
 
 
 def check_budget(specs: Sequence[ServeSpec], cap: float = 0.95) -> None:
@@ -167,6 +222,26 @@ class ServeSupervisor:
         return serve
 
     def _launch(self, spec: ServeSpec) -> ManagedServe:
+        """One launch, plus the startup ladder: a CUDA graph capture failure
+        relaunches once with --enforce-eager; a KV shortfall is re-raised with
+        the engine's own estimate and the three ways out."""
+        try:
+            return self._launch_once(spec)
+        except _StartupFailure as exc:
+            kind = _classify_startup_failure(exc.log_text)
+            if kind == "kv":
+                raise RuntimeError(f"{_kv_advice(exc.log_text)}\n{exc}") from exc
+            if kind == "graph" and _EAGER_RETRY_ARG not in spec.serve_args:
+                reason = "CUDA graph capture failed; relaunched with --enforce-eager"
+                key_event(_log, "serve startup: %s", reason)
+                serve = self._launch_once(
+                    replace(spec, serve_args=spec.serve_args + (_EAGER_RETRY_ARG,)),
+                    degraded_reason=reason,
+                )
+                return serve
+            raise
+
+    def _launch_once(self, spec: ServeSpec, *, degraded_reason: str | None = None) -> ManagedServe:
         port = _free_port()
         served_model = Path(spec.model_path).name
         base_url = f"http://127.0.0.1:{port}/v1/"
@@ -200,6 +275,9 @@ class ServeSupervisor:
         env = os.environ.copy()
         if spec.device is not None:
             env["CUDA_VISIBLE_DEVICES"] = spec.device
+        # vLLM 0.29 caches its startup profiling (weights, KV, graph memory) in
+        # a fingerprint-keyed plan; a changed card or flag set misses it.
+        env.setdefault("VLLM_ENABLE_STARTUP_PLAN", "1")
         log_fh = log_path.open("a", encoding="utf-8")
         with profiled(
             self.profile,
@@ -207,6 +285,7 @@ class ServeSupervisor:
             model=Path(spec.model_path).name,
             tp_size=spec.tp_size,
             device=spec.device,
+            degraded=degraded_reason is not None,
         ) as launch:
             proc = self._spawn(cmd, env, log_fh)
             serve = ManagedServe(
@@ -217,6 +296,8 @@ class ServeSupervisor:
                 log_path=log_path,
                 proc=proc,
                 started_at=time.time(),
+                degraded=degraded_reason is not None,
+                degraded_reason=degraded_reason,
                 _log_fh=log_fh,
             )
             launch["port"] = port
@@ -229,9 +310,10 @@ class ServeSupervisor:
         while time.monotonic() < deadline:
             if serve.proc.poll() is not None:
                 self._stop_serve(serve)
-                raise RuntimeError(
+                raise _StartupFailure(
                     f"vllm serve died at startup (exit {serve.proc.returncode}),"
-                    f" log {serve.log_path}:\n{_log_tail(serve.log_path)}"
+                    f" log {serve.log_path}:\n{_log_tail(serve.log_path)}",
+                    _read_log(serve.log_path),
                 )
             if self._probe(serve.base_url):
                 return
@@ -240,9 +322,10 @@ class ServeSupervisor:
             watchdog.bump("serve-health")
             time.sleep(self._poll_sec)
         self._stop_serve(serve)
-        raise RuntimeError(
+        raise _StartupFailure(
             f"vllm serve health gate timed out after {self.health_timeout_sec}s"
-            f" (port {serve.port}), log {serve.log_path}:\n{_log_tail(serve.log_path)}"
+            f" (port {serve.port}), log {serve.log_path}:\n{_log_tail(serve.log_path)}",
+            _read_log(serve.log_path),
         )
 
     def _retire(self, serve: ManagedServe) -> None:
@@ -287,6 +370,8 @@ class ServeSupervisor:
                     "port": serve.port,
                     "log": str(serve.log_path),
                     "status": "stopped" if ended is not None else "running",
+                    "degraded": serve.degraded,
+                    "degraded_reason": serve.degraded_reason,
                     "wall_sec": round((ended or time.time()) - serve.started_at, 3),
                 }
             )

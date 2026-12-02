@@ -209,3 +209,107 @@ def test_run_config_json_keeps_the_resolved_block(tmp_path: Path) -> None:
         assert payload["backend"]["resolved"]["sources"]["max_num_seqs"] == "declared"
     finally:
         _reset()
+
+
+class _FakeServe:
+    def __init__(self) -> None:
+        self.base_url = "http://127.0.0.1:9/v1/"
+        self.served_model = "q9b"
+        self.calibration = None
+
+
+class _FakeSupervisor:
+    def __init__(self) -> None:
+        self.serve = _FakeServe()
+        self.spec = None
+
+    def ensure(self, spec):
+        self.spec = spec
+        return self.serve
+
+
+def _chat_ok(_request):
+    import httpx
+
+    return httpx.Response(
+        200,
+        json={
+            "id": "c1",
+            "choices": [
+                {"message": {"role": "assistant", "content": "pong"}, "finish_reason": "stop"}
+            ],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        },
+    )
+
+
+def _managed_backend(section, monkeypatch):
+    import httpx
+
+    from eyas.engine.runtime import _build_managed_backend
+
+    monkeypatch.setattr("eyas.backends.probe.probe_devices", _probe_to(_dev(48)))
+    section["params"]["transport"] = httpx.MockTransport(_chat_ok)
+    supervisor = _FakeSupervisor()
+    return _build_managed_backend(section, supervisor), section, supervisor
+
+
+def test_calibration_runs_fifty_requests_and_records_the_window(monkeypatch) -> None:
+    hits = []
+
+    def counting(request):
+        hits.append(request)
+        return _chat_ok(request)
+
+    import httpx
+
+    section = _section(Q9B, gpu_memory_utilization=0.9)
+    monkeypatch.setattr("eyas.backends.probe.probe_devices", _probe_to(_dev(48)))
+    section["params"]["transport"] = httpx.MockTransport(counting)
+    backend = __import__("eyas.engine.runtime", fromlist=["_build_managed_backend"])
+    backend = backend._build_managed_backend(section, _FakeSupervisor())
+    assert len(hits) == 50
+    calibration = section["resolved"]["calibration"]
+    assert calibration["recommended_inflight"] >= 1
+    assert calibration["failed"] == 0
+    assert section["resolved"]["profile"]["sources"]["max_inflight"] == "calibrated"
+    assert backend.max_inflight == calibration["recommended_inflight"]
+
+
+def test_calibration_can_be_disabled(monkeypatch) -> None:
+    def _boom(_request):
+        raise AssertionError("calibrate: false must not send traffic")
+
+    import httpx
+
+    section = _section(Q9B, gpu_memory_utilization=0.9, calibrate=False)
+    monkeypatch.setattr("eyas.backends.probe.probe_devices", _probe_to(_dev(48)))
+    section["params"]["transport"] = httpx.MockTransport(_boom)
+    runtime = __import__("eyas.engine.runtime", fromlist=["_build_managed_backend"])
+    runtime._build_managed_backend(section, _FakeSupervisor())
+    assert "calibration" not in section["resolved"]
+
+
+def test_explicit_inflight_survives_calibration(monkeypatch) -> None:
+    section = _section(Q9B, gpu_memory_utilization=0.9, max_inflight=9)
+    backend, section, _supervisor = _managed_backend(section, monkeypatch)
+    assert section["resolved"]["calibration"]["recommended_inflight"] >= 1
+    assert section["resolved"]["profile"]["sources"]["max_inflight"] == "declared"
+    assert backend.max_inflight == 9
+
+
+def test_calibration_failure_only_warns(monkeypatch, caplog) -> None:
+    def _refuse(_request):
+        import httpx
+
+        return httpx.Response(500, text="boom")
+
+    import httpx
+
+    section = _section(Q9B, gpu_memory_utilization=0.9)
+    monkeypatch.setattr("eyas.backends.probe.probe_devices", _probe_to(_dev(48)))
+    section["params"]["transport"] = httpx.MockTransport(_refuse)
+    runtime = __import__("eyas.engine.runtime", fromlist=["_build_managed_backend"])
+    backend = runtime._build_managed_backend(section, _FakeSupervisor())
+    assert "calibration" not in section["resolved"]
+    assert backend.max_inflight >= 1

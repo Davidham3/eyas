@@ -277,9 +277,14 @@ def resolve_managed(
 def _build_managed_backend(cfg: dict[str, Any], supervisor: Any | None) -> Any:
     """``vllm-managed``: a supervised ``vllm serve`` + an OpenAI client pointed
     at it. Sizing is resolved (and audited on ``backend.resolved``) and the
-    budget is checked BEFORE any process launches."""
+    budget is checked BEFORE any process launches. A warm serve also gets the
+    short calibration burst, once per launch."""
     from eyas.backends.supervisor import check_budget
 
+    params = cfg.setdefault("params", {})
+    calibrate = bool(params.pop("calibrate", True))
+    # resolve_managed writes ``resolved`` onto this same section, so the audit
+    # block reaches run_config.json
     spec, client_params, _timeout, _profile = resolve_managed(cfg)
     check_budget([spec])
     if supervisor is None:
@@ -290,7 +295,45 @@ def _build_managed_backend(cfg: dict[str, Any], supervisor: Any | None) -> Any:
     serve = supervisor.ensure(spec)
     from eyas.backends.openai_api import OpenAIBackend
 
-    return OpenAIBackend(base_url=serve.base_url, model=serve.served_model, **client_params)
+    backend = OpenAIBackend(base_url=serve.base_url, model=serve.served_model, **client_params)
+    if not calibrate:
+        return backend
+    calibration = getattr(serve, "calibration", None)
+    if calibration is None:
+        try:
+            calibration = backend.calibrate()
+        except Exception as exc:  # noqa: BLE001 — the serve works; calibration is advisory
+            _log.warning("calibration skipped: %s", exc)
+            calibration = None
+        serve.calibration = calibration
+    if calibration is None:
+        return backend
+    resolved = cfg.get("resolved")
+    if isinstance(resolved, dict):
+        resolved["calibration"] = dict(calibration)
+        profile = resolved.get("profile")
+        # an explicit max_inflight always wins; otherwise the measured window
+        # replaces the sizer's rule-of-thumb and the swap is recorded
+        if isinstance(profile, dict) and "max_inflight" not in params:
+            previous = profile.get("max_inflight")
+            profile["max_inflight"] = backend.max_inflight = int(
+                calibration["recommended_inflight"]
+            )
+            sources = profile.get("sources")
+            if isinstance(sources, dict):
+                sources["max_inflight"] = "calibrated"
+            notes = profile.get("notes")
+            if isinstance(notes, list):
+                notes.append(
+                    f"max_inflight {previous} -> {profile['max_inflight']} from calibration"
+                )
+    _log.info(
+        "calibration: rps=%.2f p50=%.3fs recommended_inflight=%d",
+        calibration["rps"],
+        calibration["p50_latency_sec"],
+        calibration["recommended_inflight"],
+    )
+    return backend
 
 
 #: backend names the runtime intercepts as a supervised serve + OpenAI client.
@@ -1062,7 +1105,6 @@ def run_plan(
     None (success) or the error repr; the CLI surfaces any failure as a
     non-zero exit. ``continue_on_error=False`` restores fail-fast.
     """
-    log = get_logger(__name__)
     supervisor = _shared_supervisor(
         [cfg for cfg, _ in entries], Path(entries[0][1]).parent if entries else Path(".")
     )
@@ -1075,7 +1117,7 @@ def run_plan(
                 outcomes[str(run_dir)] = None
             except Exception as exc:  # noqa: BLE001 — contained, counted, re-surfaced by the caller
                 outcomes[str(run_dir)] = repr(exc)
-                log.error("[plan] run %s failed: %r (plan continues)", name, exc)
+                _log.error("[plan] run %s failed: %r (plan continues)", name, exc)
                 if not continue_on_error:
                     raise
     finally:

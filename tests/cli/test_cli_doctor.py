@@ -73,3 +73,38 @@ def test_doctor_refuses_a_non_managed_backend(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["doctor", "--config", str(cfg)])
     assert exc.value.code == 2
+
+
+def test_doctor_tune_runs_the_vllm_sweep(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr("eyas.backends.probe.probe_devices", _l20)
+    calls: list[list[str]] = []
+
+    class _Done:
+        returncode = 0
+
+    def _run(cmd, check=False):
+        calls.append(cmd)
+        return _Done()
+
+    monkeypatch.setattr("eyas.cli.subprocess.run", _run)
+    cfg = _write_cfg(tmp_path, _cfg_text(FIXTURES / "q9b_bf16"))
+    rc = main(["doctor", "--config", str(cfg), "--tune"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert len(calls) == 1
+    joined = " ".join(calls[0])
+    assert "vllm bench sweep serve" in joined
+    assert "--max-num-seqs" in joined
+    assert "--max-model-len 8192" in joined
+    assert "tune: exited 0" in out
+
+
+def test_doctor_without_tune_starts_no_subprocess(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("eyas.backends.probe.probe_devices", _l20)
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("doctor must not spawn anything without --tune")
+
+    monkeypatch.setattr("eyas.cli.subprocess.run", _boom)
+    cfg = _write_cfg(tmp_path, _cfg_text(FIXTURES / "q9b_bf16"))
+    assert main(["doctor", "--config", str(cfg)]) == 0
