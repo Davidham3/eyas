@@ -68,6 +68,7 @@ No weights were touched: the search rewrote the prompt, and the held-out gain ab
 | See what each method does and pick one | [Methods](methods.md) |
 | Understand a run config line by line | [Your first optimization](tutorials/first-optimization.md) |
 | Read run outputs, caches and reports | [Understanding results](tutorials/understanding-results.md) |
+| Measure where wall time and GPU time go | [Profiling a run](tutorials/profiling.md) |
 | Plug in your own dataset / task | [Custom tasks](tutorials/custom-task.md) |
 | Write your own optimization method | [Custom optimization methods](tutorials/custom-method.md) |
 | Run against a real model (vLLM / API) | [Inference backends](tutorials/backends.md) |
@@ -90,6 +91,7 @@ tutorials/getting-started
 tutorials/guided-tour
 tutorials/first-optimization
 tutorials/understanding-results
+tutorials/profiling
 tutorials/custom-task
 tutorials/custom-method
 tutorials/backends

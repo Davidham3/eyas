@@ -23,17 +23,9 @@ outputs/tutorial_shapes_hc/20261117-173941/
 `eval_generate`, `eval_judge`, `eval_finalize`, `eval_round`, `final_eval`,
 `serve_launch`, plus `cell_start` / `cell_end`). Each row carries `ts` (epoch
 seconds), `mono`, `start` / `end` and `duration_s`; the phase-specific counters
-(hit/miss, requests, evaluations) ride the same row. To attribute idle GPU time,
-run a 1 Hz sampler next to the job (the DLC entries write `gpu_util.csv` with an
-`epoch` prefix) and point the analyzer at the job directory:
-
-```bash
-uv run python scripts/analyze_gpu_profile.py --run-dir outputs/<batch>
-```
-
-It reports the idle fraction, the longest idle windows with the phase each one
-overlaps, and a per-phase utilization table. Runs without `profile.jsonl` fall
-back to `trace.jsonl` `llm_batch` windows as the busy map.
+(hit/miss, requests, evaluations) ride the same row. Recording it, joining it
+with a 1 Hz GPU sampler, and reading the result (including the concurrency
+boundary when cells run in parallel) is covered in [Profiling a run](profiling.md).
 
 A `artifacts/` subdirectory joins the listing only when a strategy emits cross-strategy artifacts. The stamp is `%Y%m%d-%H%M%S`; a same-second collision appends `-2`, `-3`, ...
 

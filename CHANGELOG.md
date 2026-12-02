@@ -71,6 +71,12 @@ them (one client per role), and the demos a task declares (one declared source p
   against one shared serve (failures stay contained per cell), exposed as
   `eyas sweep --plan ... --parallel N`. The default stays sequential; batch plans use
   the sizer's `cell_parallel` width.
+- **Profile interpretation boundary and docs**: `scripts/analyze_gpu_profile.py` now
+  detects overlapping cell windows from `cell_start` / `cell_end` and reports the mode
+  and peak concurrency; at width > 1 the per-phase util table is withheld (overlapping
+  cells mix each other's traffic) and idle attribution turns job-level, while job util,
+  idle fraction and per-cell wall stay valid. Documented in
+  `docs/tutorials/profiling.md`.
 - **Batched record-store writes**: evaluation durable rows are written once at
   `eval_finalize` through a single `put_many` transaction instead of per-row commits.
 
@@ -97,6 +103,13 @@ them (one client per role), and the demos a task declares (one declared source p
 
 - Managed-serve log file names are hashed, so distinct concurrent serves can no longer
   collide on one log path.
+- The managed serve translates the sizer's `kv_cache_dtype` names to vLLM's
+  (`fp16` → `float16`, `bf16` → `bfloat16`); vLLM's argparse rejected the short
+  spellings and the serve died at startup with exit 2.
+- The sizer no longer pins `kv_cache_dtype=fp16` when fp8 KV is unavailable; it
+  resolves to `auto` so vLLM keeps the checkpoint's dtype. vLLM's flash-attn
+  path requires query and KV to share a dtype, so the pinned fp16 killed every
+  bf16 checkpoint at engine startup.
 
 ### Upgrade notes
 
