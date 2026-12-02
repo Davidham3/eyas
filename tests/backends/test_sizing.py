@@ -250,42 +250,6 @@ def test_batched_tier_follows_card_size() -> None:
     assert mid.max_num_batched_tokens == 16384
 
 
-def test_cell_width_follows_the_card_class() -> None:
-    big = size_serving(
-        device=device(80),
-        footprint=fp9b(),
-        prompt_upper_bound=8192,
-        declared={},
-    )
-    mid = size_serving(
-        device=device(48, sm=92, cap=(8, 9), name="L20-48G"),
-        footprint=fp9b(),
-        prompt_upper_bound=8192,
-        declared={},
-    )
-    small = size_serving(
-        device=device(8, sm=34, cap=(8, 9), name="4060Ti-8G"),
-        footprint=fp2b(),
-        prompt_upper_bound=8192,
-        declared={},
-    )
-    assert big.cell_parallel == 2
-    assert mid.cell_parallel == 2
-    assert small.cell_parallel == 1
-    assert big.sources["cell_parallel"] == "derived"
-
-
-def test_cell_width_never_exceeds_the_sequence_slots() -> None:
-    p = size_serving(
-        device=device(80),
-        footprint=fp9b(),
-        prompt_upper_bound=8192,
-        declared={"max_num_seqs": 1},
-    )
-    assert p.max_num_seqs == 1
-    assert p.cell_parallel == 1
-
-
 def test_read_footprint_from_the_index() -> None:
     fp = read_footprint(FIXTURES / "q9b_bf16")
     assert fp.weight_bytes == 19_306_216_416

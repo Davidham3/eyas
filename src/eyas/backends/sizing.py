@@ -64,7 +64,6 @@ class ServingProfile:
     tp_size: int
     kv_cache_dtype: str
     max_inflight: int
-    cell_parallel: int
     sources: dict[str, str]
     kv_pool_bytes: int = 0
     notes: tuple[str, ...] = field(default_factory=tuple)
@@ -160,16 +159,6 @@ def _batched_tier(total_gb: float) -> int:
 
 def _fp8_supported(device: Any) -> bool:
     return tuple(device.capability) >= _FP8_MIN_CAPABILITY
-
-
-def _cell_width(sm_count: int, available_seqs: int) -> int:
-    # Two cells keep the CPU side (scoring, protocol, checkpoint) busy while
-    # the other waits on the serve. Below ~64 SMs the serve is the bottleneck
-    # anyway, so a second cell only adds KV pressure; with one KV slot there
-    # is nothing to overlap.
-    if available_seqs < 2:
-        return 1
-    return 2 if sm_count >= 64 else 1
 
 
 def size_serving(
@@ -298,9 +287,6 @@ def size_serving(
         sources["max_num_seqs"] = "derived"
         max_num_seqs = min(available_seqs, _seq_cap(device.sm_count))
 
-    cell_parallel = max(1, min(_cell_width(device.sm_count, available_seqs), max_num_seqs))
-    sources["cell_parallel"] = "derived"
-
     declared_batched = declared.get("max_num_batched_tokens")
     if declared_batched is not None:
         max_num_batched_tokens = int(declared_batched)
@@ -327,7 +313,6 @@ def size_serving(
         tp_size=tp_size,
         kv_cache_dtype=kv_dtype,
         max_inflight=max_inflight,
-        cell_parallel=cell_parallel,
         sources=sources,
         kv_pool_bytes=kv_pool_bytes,
         notes=tuple(notes),

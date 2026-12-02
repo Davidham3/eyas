@@ -225,7 +225,6 @@ def resolve_managed(
                 "tp_size": profile.tp_size,
                 "kv_cache_dtype": profile.kv_cache_dtype,
                 "max_inflight": profile.max_inflight,
-                "cell_parallel": profile.cell_parallel,
                 "kv_pool_bytes": profile.kv_pool_bytes,
                 "sources": dict(profile.sources),
                 "notes": list(profile.notes),

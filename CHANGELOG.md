@@ -69,8 +69,9 @@ them (one client per role), and the demos a task declares (one declared source p
   (`backend.params.calibrate: false` disables it).
 - **Cell-level parallelism**: `run_plan(..., parallel=N)` runs N cells concurrently
   against one shared serve (failures stay contained per cell), exposed as
-  `eyas sweep --plan ... --parallel N`. The default stays sequential; batch plans use
-  the sizer's `cell_parallel` width.
+  `eyas sweep --plan ... --parallel N`. The default is 1; the width A/B showed no
+  wall gain past the serve launch and scores that move with batching, so nothing
+  derives a larger width.
 - **Profile interpretation boundary and docs**: `scripts/analyze_gpu_profile.py` now
   detects overlapping cell windows from `cell_start` / `cell_end` and reports the mode
   and peak concurrency; at width > 1 the per-phase util table is withheld (overlapping

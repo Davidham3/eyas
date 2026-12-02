@@ -72,7 +72,6 @@ different card would otherwise get wrong:
 | `kv_cache_dtype` | `fp8` when fp16 KV would fit fewer than half the target sequence width and the card supports fp8 KV (compute capability ≥ 8.9); otherwise `auto`, so vLLM keeps the checkpoint's dtype (vLLM's flash-attn path needs query and KV to match), with a note saying why fp8 was skipped |
 | `gpu_memory_utilization` | 0.9, shrunk to the actually-free fraction when the card already carries other processes |
 | `max_inflight` | the resolved `max_num_seqs`, until the calibration burst measures a better window (see below) |
-| `cell_parallel` | 2 when the KV pool holds at least two sequences and the card has ≥ 64 SMs; otherwise 1 (the width batch plans pass to `--parallel`) |
 
 Declarations always win, and a declaration that cannot fit on the card fails fast
 with the number that does fit (e.g. "declared max_num_seqs=512 … at most
