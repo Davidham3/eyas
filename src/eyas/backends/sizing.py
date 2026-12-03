@@ -81,13 +81,23 @@ class SizingConflict(ValueError):
         self.available = available
 
 
+def _llm_section(config: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The language-model section of a checkpoint config, in any of its shapes.
+
+    Plain LLMs keep the keys at top level; HF composite VLMs nest them under
+    ``text_config``; InternVL nests them under ``llm_config`` with the same
+    key spellings.
+    """
+    return config.get("text_config") or config.get("llm_config") or config
+
+
 def read_footprint(model_path: str | Path) -> ModelFootprint:
     root = Path(model_path)
     config_path = root / "config.json"
     if not config_path.is_file():
         raise ValueError(f"cannot read {config_path}: a model directory needs config.json")
     config = json.loads(config_path.read_text())
-    text = config.get("text_config") or config
+    text = _llm_section(config)
 
     layers = int(text["num_hidden_layers"])
     kv_heads = int(text["num_key_value_heads"])
@@ -130,9 +140,9 @@ def _weight_bytes(root: Path, config: Mapping[str, Any]) -> tuple[int, str]:
             shard_bytes += path.stat().st_size
     if seen:
         return shard_bytes, "files"
-    params = config.get("num_parameters") or (config.get("text_config") or {}).get("num_parameters")
+    text = _llm_section(config)
+    params = config.get("num_parameters") or text.get("num_parameters")
     if params:
-        text = config.get("text_config") or config
         dtype = str(text.get("dtype") or text.get("torch_dtype") or "bfloat16")
         return int(params) * _DTYPE_BYTES.get(dtype, 2), "estimated"
     raise ValueError(

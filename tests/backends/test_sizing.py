@@ -262,6 +262,19 @@ def test_read_footprint_from_the_index() -> None:
     assert fp.source == "index"
 
 
+def test_read_footprint_from_an_internvl_llm_config() -> None:
+    # InternVL nests the language model under ``llm_config`` (not the HF
+    # ``text_config`` convention); the footprint reader must follow it there.
+    fp = read_footprint(FIXTURES / "ivl8b_llmconfig")
+    assert fp.weight_bytes == 17_211_758_592
+    assert fp.layers == 36
+    assert fp.kv_heads == 8
+    assert fp.head_dim == 128
+    assert fp.max_position == 40960
+    assert fp.kv_bytes_per_token == 2 * 36 * 8 * 128 * 2
+    assert fp.source == "index"
+
+
 def test_read_footprint_reports_the_quantization_method() -> None:
     fp = read_footprint(FIXTURES / "q27b_int4")
     assert fp.quantization == "awq"
