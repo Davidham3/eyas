@@ -228,7 +228,7 @@ def test_bench_effect_tags_restrict_the_columns(tmp_path: Path, capsys) -> None:
     assert rc == 0
     out = capsys.readouterr().out
     assert "q2b accuracy" in out and "q9b accuracy" in out
-    assert "q4b" not in out and "q38b" not in out
+    assert "q4b" not in out and "q27b" not in out
 
 
 def test_headline_tags_restrict_the_columns(tmp_path: Path) -> None:

@@ -58,7 +58,7 @@ PLACEHOLDER_PATHS = {
     "ivl2b": "/path/to/InternVL3.5-2B",
     "ivl4b": "/path/to/InternVL3.5-4B",
     "ivl8b": "/path/to/InternVL3.5-8B",
-    "q38b": "/path/to/Qwen3.8-27B",
+    "q27b": "/path/to/Qwen3.8-27B",
 }
 # train-split facts (the published runs used exactly these splits)
 TRAIN_N = {"pets": 296, "cub": 261, "sroie": 248, "textvqa": 248, "gsm8k": 248, "nextqa": 248}

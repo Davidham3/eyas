@@ -45,10 +45,10 @@ axes:
       backend.params.model_path: /path/to/InternVL3.5-8B
       backend.params.serve_args:
         - --trust-remote-code
-    q38b:
+    q27b:
       # Qwen3.8-27B: same qwen3_5 architecture family as the q3.5 tags, so the
-      # serve contract inherits verbatim. "q38b" is a legacy tag label
-      # for Qwen3.8-27B (it reads like 3.8B); the model is 27B.
+      # serve contract inherits verbatim. Tag renamed from the legacy "q38b"
+      # (readable as 3.8B; the model is 27B).
       backend.params.model_path: /path/to/Qwen3.8-27B
   dataset: [pets, cub, sroie, textvqa, gsm8k, nextqa]
   # the bench-scale data directories for each name ride in datasets.yaml
