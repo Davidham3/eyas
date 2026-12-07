@@ -15,7 +15,7 @@ def test_merge_keeps_deployment_thinking_and_seed():
     """Tiers carry algorithm tuning; deployment-layer thinking/seed must be preserved (dropping them burns straight through the budget)."""
     deployment = SamplingConfig(temperature=0.0, max_new_tokens=256, thinking=True, seed=7)
     merged = merge_tier(deployment, DEFAULT_TIERS, "gradient")
-    assert merged.temperature == 1.0 and merged.max_new_tokens == 512  # tier algorithm tuning
+    assert merged.temperature == 1.0 and merged.max_new_tokens == 2048  # tier algorithm tuning
     assert merged.thinking is True and merged.seed == 7  # deployment tuning preserved
 
 

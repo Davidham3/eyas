@@ -47,6 +47,7 @@ from eyas.engine.strategies.spo import (
     SpoState,
     SpoStrategy,
     _ensure_choices_placeholder,
+    extract_prompt_body,
 )
 from eyas.engine.strategy import Decision, EvalView, OptimizerLoop, build_run_context
 from eyas.tasks.base import Prediction, Sample, Task, Variant
@@ -1221,3 +1222,92 @@ def test_spo_items_decision_evaluates_exactly_the_subsets():
     )
     assert result.history[0].n_requests == 1  # the subset size, not the 2-sample split
     assert [o.sample_id for e in result.ranked for o in e.per_sample] == ["q1"]
+
+
+# --- m4rb2 s44 forensics (2026-12-07): contract-violating optimize completions ---
+
+
+def test_extract_prompt_body_rejects_truncated_completion():
+    # A completion killed by the token budget opens <prompt> but never closes
+    # it. The pre-fix fallback returned the FULL text — analyse scratchpad and
+    # dangling template and all — as the candidate (m4rb2 q2b×pets×s44: the
+    # polluted body scored val 0.812 and finished at 58.5 accuracy). A
+    # contract violation is unparsable, full stop.
+    raw = (
+        "<analyse>many words of meta analysis about the incumbent</analyse>"
+        "<modification>the template should be stronger overall</modification>"
+        "<prompt>Answer with the animal n"
+    )
+    assert extract_prompt_body(raw) == ""
+
+
+def test_extract_prompt_body_rejects_leaked_contract_tags():
+    # contract tags inside the candidate body mean the meta-contract leaked
+    # into the template — polluted either way it arrived
+    assert extract_prompt_body("<prompt>Answer. <analyse>why</analyse></prompt>") == ""
+    assert extract_prompt_body("Just answer. <modification>none</modification>") == ""
+
+
+def test_extract_prompt_body_keeps_clean_bodies():
+    # regression: the paper's contract form and the OUT-tagged fallback stay accepted
+    assert (
+        extract_prompt_body(
+            "<analyse>a</analyse><modification>m</modification><prompt>Think step by step.</prompt>"
+        )
+        == "Think step by step."
+    )
+    # the SINGLE_TAG fallback stays verbatim — brackets and all (genio pins)
+    assert (
+        extract_prompt_body(f"{OUT_START}[Think step by step.]{OUT_END}") == "[Think step by step.]"
+    )
+
+
+def test_spo_optimize_request_gets_template_sized_budget():
+    """The phi_opt contract (analyse + modification + FULL template) does not
+    fit the 512-token gradient tier — the m4rb2 truncations died mid-<prompt>
+    at exactly that cap. The optimize call rides the gradient tier, so the
+    tier budget must be template-sized."""
+    from eyas.engine.sampling import DEFAULT_TIERS
+
+    assert DEFAULT_TIERS["gradient"].max_new_tokens >= 2048
+
+
+def test_spo_resamples_after_a_contract_violation():
+    """m4rb2 s44 shape: the optimize completion comes back truncated mid-
+    <prompt>. The loop must RE-SAMPLE — neither race the polluted challenger
+    (pre-fix behaviour) nor finish on the incumbent (naive rejection)."""
+    gen_calls = 0
+
+    def responder(request, sampling, idx):
+        nonlocal gen_calls
+        sys_msgs = [m for m in request.messages if m.role == "system"]
+        sys_text = "".join(p.text for p in sys_msgs[0].content) if sys_msgs else ""
+        if sys_text.startswith("You compare two answers"):
+            return ChatResponse(text="A")
+        if "###GEN###" in sys_text:
+            gen_calls += 1
+            if gen_calls == 1:  # killed by the token budget mid-template
+                return ChatResponse(
+                    text="<analyse>brief</analyse><modification>reason</modification>"
+                    "<prompt>Answer with the animal n"
+                )
+            return ChatResponse(
+                text=f"{OUT_START}[Classify carefully and think step by step.]{OUT_END}"
+            )
+        label = _LABELS.get(user_text(request), "")
+        return ChatResponse(text=label if "step by step" in sys_text.lower() else "wrong")
+
+    backend = ScriptedMockBackend(responder=responder)
+    cfg = SpoConfig(rounds=1, num_pairs=2, votes_per_pair=4)
+    ctx = build_run_context(
+        SpoStrategy,
+        cfg,
+        ToyMCQ(),
+        IdentityProtocol(),
+        backend,
+        AbsoluteEvalModel(produces=frozenset({"accuracy", "parse_fail"})),
+    )
+    result = OptimizerLoop(ctx).run(SpoStrategy(cfg, ctx), ["Answer now.", "Answer later."])
+    assert gen_calls == 2  # the violation consumed a re-sample, not the run
+    assert result.best is not None
+    assert result.best.scores["accuracy"] == 1.0  # the VALID challenger reached the board

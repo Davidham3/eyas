@@ -25,7 +25,10 @@ __all__ = ["DEFAULT_TIERS", "resolve_tier"]
 DEFAULT_TIERS: dict[str, SamplingConfig] = {
     "generate": SamplingConfig(temperature=0.9, max_new_tokens=512),
     "evolve": SamplingConfig(temperature=0.7, top_p=0.95, max_new_tokens=512),
-    "gradient": SamplingConfig(temperature=1.0, top_p=0.95, max_new_tokens=512),
+    # spo rides this tier too: analyse + modification + the FULL template is the
+    # phi_opt contract, so the cap is template-sized (512 truncated m4rb2
+    # candidates mid-<prompt>; a cap is not a budget — no cost to short replies)
+    "gradient": SamplingConfig(temperature=1.0, top_p=0.95, max_new_tokens=2048),
     # protegi mc/paraphrase pass: the paper's "temperature … 1.0 in all other contexts"
     "synonym": SamplingConfig(temperature=1.0, max_new_tokens=512),
     "compare": SamplingConfig(temperature=0.0, max_new_tokens=16),

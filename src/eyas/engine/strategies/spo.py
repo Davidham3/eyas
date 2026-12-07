@@ -73,6 +73,10 @@ Phase = Literal["seed", "propose", "eval", "done"]
 #: None sentinels ride the JSON checkpoint path as this empty prompt text.
 _NO_PROMPT = ""
 
+#: optimize requests one propose phase may spend before the run finishes on
+#: the incumbent (one sample + the re-samples for contract violations)
+_PROPOSE_ATTEMPTS = 2
+
 #: eval_cursor sentinel: the live challenger has no evaluated window yet — the
 #: next step MUST run the items round (a resumed challenger text that an earlier
 #: round already archived cannot shortcut it).
@@ -87,15 +91,36 @@ _CHOICES_RULE = "The {choices} placeholder is required in the optimized prompt."
 #: line-first extractor)
 _PROMPT_TAG_RE = re.compile(r"<prompt>(.*?)</prompt>", re.DOTALL)
 
+#: an opened-but-never-closed ``<prompt>`` is the token-budget truncation
+#: signature (see ``extract_prompt_body``)
+_PROMPT_OPEN_RE = re.compile(r"<prompt>", re.IGNORECASE)
+
+#: a candidate body carrying any contract meta-tag is the meta-contract leaking
+#: into the template (m4rb2 forensics: analyse scratchpads rode challengers to
+#: the final eval), not a template that happens to quote a word
+_META_TAG_RE = re.compile(r"</?(?:analyse|modification|prompt)\b", re.IGNORECASE)
+
 
 def extract_prompt_body(raw: str) -> str:
     """The paper's candidate contract: the whole ``<prompt>...</prompt>`` body
     (DOTALL — multi-line templates survive verbatim). A completion that
     dropped the tags falls back to the genio ``SINGLE_TAG`` profile (the
-    ``###OUT###`` body verbatim, capped at ``MAX_BODY_LEN``)."""
+    ``###OUT###`` body verbatim, capped at ``MAX_BODY_LEN``).
+
+    Contract violations are UNPARSABLE, never a full-text fallback: a reply
+    truncated by the token budget opens ``<prompt>`` without closing it (the
+    m4rb2 q2b×pets×s44 kill: the full-text fallback shipped the analyse
+    scratchpad plus a dangling template, val 0.812 → final 58.5), and a body
+    carrying meta-tags is polluted whichever path produced it."""
     match = _PROMPT_TAG_RE.search(raw)
-    body = match.group(1) if match else (extract_candidates(raw, SINGLE_TAG) or [""])[0]
-    return body.strip()[:MAX_BODY_LEN]
+    if match:
+        body = match.group(1)
+    elif _PROMPT_OPEN_RE.search(raw):
+        return ""  # truncated mid-template: the remainder is not a candidate
+    else:
+        body = (extract_candidates(raw, SINGLE_TAG) or [""])[0]
+    body = body.strip()[:MAX_BODY_LEN]
+    return "" if _META_TAG_RE.search(body) else body
 
 
 def _abba_order(n: int) -> list[bool]:
@@ -466,17 +491,26 @@ class SpoStrategy(Strategy):
         # (one batch per round keeps the crash/step boundary deterministic at
         # the head of every evaluate batch — the resume harness's fault
         # shape). Emitting a no-op decision costs no requests.
-        raw = self.generate([self._optimize_request(state, view)], "gradient")[0]
-        # the request WAS issued (this counter records service, not
-        # acceptance): stamp + counter together make the optimize channel
-        # replay-deterministic across a restarted reply script
-        state.gens_served += 1
-        instruction = extract_prompt_body(raw)
+        # A contract-violating completion (truncated mid-<prompt>, meta-tag
+        # leak — see extract_prompt_body) is RE-SAMPLED, the official loop's
+        # behaviour on extraction failure: each attempt stamps [Round n] from
+        # gens_served, so every request stays replay-deterministic.
+        instruction = ""
+        for _attempt in range(_PROPOSE_ATTEMPTS):
+            raw = self.generate([self._optimize_request(state, view)], "gradient")[0]
+            # the request WAS issued (this counter records service, not
+            # acceptance): stamp + counter together make the optimize channel
+            # replay-deterministic across a restarted reply script
+            state.gens_served += 1
+            instruction = extract_prompt_body(raw)
+            if instruction:
+                break
         if self.config.prompt_includes_choices:
             instruction = _ensure_choices_placeholder(instruction)
         challenger = Prompt(instruction, metadata={"label": "spo"}) if instruction else None
         if challenger is None or challenger.id == state.incumbent.id:  # type: ignore[union-attr]
-            # an unparsable completion or a verbatim echo: nothing left to try
+            # still unparsable after the re-samples, or a verbatim echo:
+            # nothing left to try
             state.phase = "done"
             return self._finish_decision(state)
         if not self._renderable(instruction):
