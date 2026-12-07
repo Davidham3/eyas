@@ -404,12 +404,17 @@ class MarkerSeedsToy(Task):
 
 def _marker_seed_mock() -> ScriptedMockBackend:
     """Echo backend: answers a sample with its question when the prompt names that
-    marker, otherwise with text that matches nothing."""
+    marker, otherwise with text that matches nothing. Generation requests get a
+    VALID no-marker offspring (the m4rb2 candidate gate drops marker-less junk
+    like the old bare echo, which would empty the trial pool and skip the
+    trial-round checkpoint this test pins)."""
 
     def responder(request: ChatRequest, sampling: SamplingConfig, idx: int) -> ChatResponse:
         sys_text = "".join(
             p.text for m in request.messages if m.role == "system" for p in m.content
         )
+        if GEN_MARKER in sys_text:
+            return ChatResponse(text=f"Classify. markers: z{idx}-none")
         question = user_text(request)
         return ChatResponse(text=question if question in sys_text else "no-marker")
 

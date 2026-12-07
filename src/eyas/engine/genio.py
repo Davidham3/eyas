@@ -41,6 +41,7 @@ __all__ = [
     "OUT_START",
     "SINGLE_BRACKET",
     "SINGLE_TAG",
+    "accept_candidate",
     "clean_instruction",
     "extract_candidates",
     "parse_gradients",
@@ -53,6 +54,41 @@ _MAX_LEN = 500
 _PREFIX_RE = re.compile(r"^(instruction|input|output|answer|response)\s*[:：]\s*", re.I)
 _NUMBERED_RE = re.compile(r"^\s*\d+[.)]\s*")
 
+#: contract/meta tokens in ANY shape — full markers, truncated marker residue
+#: (a completion killed mid-``OUT_START`` leaves a bare ``###OUT``), echoed
+#: ``###`` headers, or a sibling contract's tags (``<analyse>`` …). Two hash
+#: signs are never part of an instruction.
+_META_FRAGMENT_RE = re.compile(
+    r"#{2,}|</?(?:analyse|analysis|modification|prompt|start|end)\b", re.I
+)
+#: one alphabetic word: ≥2 letters, apostrophes/hyphens internal
+_WORD_RE = re.compile(r"[A-Za-z][A-Za-z'’-]+")
+
+
+def accept_candidate(text: str) -> str:
+    """The candidate gate for every generative method (m4rb2 audit, 2026-12-07:
+    50 champions across ape/opro/evoprompt/protegi were fragments — ``"and"``,
+    ``"{"``, ``"90"``, ``"###OUT"``). These SCORE: classify-mode task rendering
+    puts the choices in the user message, so the instruction slot is flavor and
+    any garbage rides the raw baseline through a noisy val window — only the
+    published artifact is waste. Disqualify, returning ``""``:
+
+    * any contract/meta token in any shape, truncated residue included;
+    * anything that is not a statement: fewer than two whitespace tokens, or
+      no alphabetic word of ≥2 letters (``"Answer now."`` / ``"Think A."``,
+      the toy-seed and mock shapes, stay admissible; ``"and"`` / ``"90"`` /
+      ``"json"`` do not);
+    * unbalanced square brackets — truncation residue, not a template.
+    """
+    stripped = text.strip()
+    if not stripped or _META_FRAGMENT_RE.search(stripped):
+        return ""
+    if len(stripped.split()) < 2 or not _WORD_RE.search(stripped):
+        return ""
+    if stripped.count("[") != stripped.count("]"):
+        return ""
+    return stripped
+
 
 def _strip_noise(text: str) -> str:
     text = text.strip().strip("`").strip()
@@ -64,14 +100,17 @@ def _strip_noise(text: str) -> str:
 
 def clean_instruction(text: str) -> str:
     """Clean a single instruction: strip think/fences/prefixes/quotes → take
-    the first segment → truncate. Empty string = parse failure."""
+    the first segment → cap-check. Empty string = parse failure. An overlong
+    line FAILS the cap (the historical truncation fed the dead ``len(item)
+    <= _MAX_LEN`` check in ``parse_instructions`` and shipped the cap-cut
+    champions of the m4rb2 audit)."""
     if OUT_START in text:
         text = text.split(OUT_START, 1)[1].split(OUT_END, 1)[0]
     text = _strip_noise(text)
     for line in text.splitlines():
         candidate = _strip_noise(_NUMBERED_RE.sub("", line))
         if candidate:
-            return candidate[:_MAX_LEN]
+            return candidate if len(candidate) <= _MAX_LEN else ""
     return ""
 
 
@@ -159,19 +198,23 @@ def extract_candidates(text: str, profile: ExtractProfile) -> list[str]:
       ``MAX_BODY_LEN``. Untagged completions fall back to the full text.
 
     Empty output always means "this completion yielded nothing" — the caller keeps
-    its previous candidates.
+    its previous candidates. Every yielded candidate passes ``accept_candidate``:
+    the profiles parse, the gate disqualifies (m4rb2 junk-champion audit).
     """
     if profile == LINES:
-        return parse_instructions(text)
+        return [c for line in parse_instructions(text) if (c := accept_candidate(line))]
     if profile == SINGLE_BRACKET:
-        candidate = _strip_noise(_first_bracket_slice(text))
+        candidate = accept_candidate(_strip_noise(_first_bracket_slice(text)))
         if not candidate or _ECHO_MARKER in candidate:
             return []
         return [candidate]
     if profile == SINGLE_TAG:
         body = text.split(OUT_START, 1)[1] if OUT_START in text else text
         body = body.split(OUT_END, 1)[0].strip()
-        return [body[:MAX_BODY_LEN]] if body else []
+        # a body over the cap is a cap-cut, not a candidate (disqualify, never truncate)
+        if not body or len(body) > MAX_BODY_LEN:
+            return []
+        return [c] if (c := accept_candidate(body)) else []
     raise ValueError(f"unknown extraction profile: {profile!r}")
 
 

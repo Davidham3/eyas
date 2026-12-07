@@ -13,6 +13,8 @@ from eyas.engine.genio import (
     OUT_START,
     SINGLE_BRACKET,
     SINGLE_TAG,
+    accept_candidate,
+    clean_instruction,
     extract_candidates,
     parse_gradients,
     parse_instructions,
@@ -47,12 +49,55 @@ def test_single_tag_preserves_multiline_body() -> None:
     assert extract_candidates(f"{OUT_START}\n{body}\n{OUT_END}", SINGLE_TAG) == [body]
 
 
-def test_single_tag_caps_body_at_max_len() -> None:
-    body = "x" * (MAX_BODY_LEN + 500)
-    out = extract_candidates(f"{OUT_START}{body}{OUT_END}", SINGLE_TAG)
-    assert len(out) == 1
-    assert MAX_BODY_LEN == 2000
-    assert len(out[0]) == MAX_BODY_LEN
+def test_single_tag_drops_overlong_body() -> None:
+    """Cap means DISQUALIFY, not truncate: a body over MAX_BODY_LEN is the
+    mid-sentence cap-cut champion class the m4rb2 audit surfaced (10 champions
+    of exactly 500/2000 chars). Shipping a truncated template is worse than
+    shipping no candidate."""
+    body = "Answer with the animal class. " + ("pad " * MAX_BODY_LEN)
+    assert extract_candidates(f"{OUT_START}{body}{OUT_END}", SINGLE_TAG) == []
+
+
+# --- accept_candidate: the m4rb2 audit junk-champion gate (2026-12-07) ---
+
+
+def test_accept_candidate_rejects_marker_fragments() -> None:
+    # truncated marker residue ("###OUT" = a completion killed mid-OUT_START),
+    # echoed meta headers, and sibling contracts' tags are never instructions
+    for junk in ("###OUT", "###OUT###", "### Instructions", "Wrap between <prompt> tags"):
+        assert accept_candidate(junk) == "", junk
+
+
+def test_accept_candidate_rejects_fragments_without_two_words() -> None:
+    # the val-lottery winners: classify-mode rendering makes the instruction
+    # slot flavor, so fragments score ≈ raw and win noisy windows
+    for junk in ("and", "{", "90", "json", "A"):
+        assert accept_candidate(junk) == "", junk
+
+
+def test_accept_candidate_rejects_unbalanced_brackets() -> None:
+    # truncation residue: a sliced "[…" that lost its closer
+    assert accept_candidate("[Classify the animal carefully") == ""
+
+
+def test_accept_candidate_passes_real_instructions() -> None:
+    for ok in (
+        "Answer now.",  # the toy seed shape: two words, imperative
+        "Classify the content of the target image.",
+        "Respond with the single best label.",
+    ):
+        assert accept_candidate(ok) == ok, ok
+
+
+def test_extract_single_bracket_applies_accept() -> None:
+    # the bracket slice is the official OPRO channel; the junk gate rides it
+    assert extract_candidates("Here you go: [and]", SINGLE_BRACKET) == []
+
+
+def test_extract_single_tag_applies_accept() -> None:
+    # the full-text fallback must not resurrect what the gate rejects
+    assert extract_candidates("###OUT", SINGLE_TAG) == []
+    assert extract_candidates("and", SINGLE_TAG) == []
 
 
 def test_single_tag_without_tags_falls_back_to_whole_text() -> None:
@@ -61,6 +106,25 @@ def test_single_tag_without_tags_falls_back_to_whole_text() -> None:
 
 def test_single_tag_drops_empty_body() -> None:
     assert extract_candidates(f"{OUT_START}\n   \n{OUT_END}", SINGLE_TAG) == []
+
+
+def test_clean_instruction_drops_overlong_line() -> None:
+    """clean_instruction's cap was a silent truncation — the very next check
+    in parse_instructions (``len(item) <= _MAX_LEN``) could never fire, so the
+    documented "drop overlong entries" was dead code (genio incident,
+    2026-12-07). An overlong line is now a parse failure."""
+    assert clean_instruction("x" * 501) == ""
+    assert clean_instruction("x" * 500) == "x" * 500
+
+
+def test_parse_instructions_drops_overlong_keeps_short() -> None:
+    long_item = "y" * 501
+    assert parse_instructions(f"{long_item}\nAnswer with the label.") == [
+        "Answer with the label."
+    ]
+
+
+# --- render_reference (generative-propose reference rendering) ---
 
 
 def test_lines_delegates_to_parse_instructions() -> None:

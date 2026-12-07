@@ -119,7 +119,11 @@ def extract_prompt_body(raw: str) -> str:
         return ""  # truncated mid-template: the remainder is not a candidate
     else:
         body = (extract_candidates(raw, SINGLE_TAG) or [""])[0]
-    body = body.strip()[:MAX_BODY_LEN]
+    body = body.strip()
+    # the cap disqualifies, it never truncates (a cap-cut full template is the
+    # m4rb2 audit's cap-cut class)
+    if len(body) > MAX_BODY_LEN:
+        return ""
     return "" if _META_TAG_RE.search(body) else body
 
 
@@ -505,7 +509,10 @@ class SpoStrategy(Strategy):
             instruction = extract_prompt_body(raw)
             if instruction:
                 break
-        if self.config.prompt_includes_choices:
+        # the placeholder fallback only ever applies to an ACCEPTED instruction:
+        # appending it to an empty extraction would mint the placeholder line
+        # itself into an evaluable challenger
+        if instruction and self.config.prompt_includes_choices:
             instruction = _ensure_choices_placeholder(instruction)
         challenger = Prompt(instruction, metadata={"label": "spo"}) if instruction else None
         if challenger is None or challenger.id == state.incumbent.id:  # type: ignore[union-attr]

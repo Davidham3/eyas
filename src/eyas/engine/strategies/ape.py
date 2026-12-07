@@ -39,6 +39,7 @@ from eyas.engine.genio import (
     GEN_MARKER,
     OUT_END,
     OUT_START,
+    accept_candidate,
     clean_instruction,
     render_sample_reference,
 )
@@ -207,7 +208,10 @@ class ApeStrategy(Strategy):
         candidates: list[Prompt] = [Prompt(initial)]
         seen: set[str] = {candidates[0].id}
         for raw in raws:
-            instruction = clean_instruction(raw)
+            # clean, then the candidate gate (m4rb2 audit: induction completions
+            # that come back as marker residue or confabulation must not enter
+            # the candidate pool at all)
+            instruction = accept_candidate(clean_instruction(raw))
             if not instruction:
                 continue
             child = Prompt(instruction, metadata={"label": "ape"})
