@@ -42,6 +42,7 @@ from eyas.engine.genio import (
     OUT_END,
     OUT_START,
     SINGLE_TAG,
+    accept_candidate,
     clean_instruction,
     extract_candidates,
     parse_gradients,
@@ -201,8 +202,16 @@ class ProtegiStrategy(Strategy):
     def _add_candidate(self, state: ProtegiState, pool: list[Prompt], text: str) -> None:
         """Dedup insert into the successor pool: the ``clean_instruction``'d text
         enters as a fresh Prompt unless it cleaned away empty, was already seen,
-        or is already in the pool (the pool is mutated in place)."""
-        candidate = clean_instruction(text)
+        or is already in the pool (the pool is mutated in place).
+
+        ``accept_candidate`` runs AFTER the line collapse, never before: the
+        extraction gate sees the whole SINGLE_TAG body, while ``clean_instruction``
+        keeps only its first line — gating the pre-collapse text admitted bodies
+        whose first line is a fragment (m4rb2 r10: an echoed ``####OUT####`` left
+        a leading ``#`` that collapsed to the champion ``"#"``, and a fenced
+        JSON echo collapsed to ``"json"``). ape.py:214 already cleans before it
+        gates; this mirrors that order."""
+        candidate = accept_candidate(clean_instruction(text))
         if not candidate:
             return
         child = Prompt(candidate, metadata={"label": "protegi"})

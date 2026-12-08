@@ -27,6 +27,8 @@ from eyas.engine.evaluation import (
 )
 from eyas.engine.genio import (
     GEN_MARKER,
+    SINGLE_TAG,
+    extract_candidates,
     render_sample_reference,
 )
 from eyas.engine.strategies.protegi import ProtegiConfig, ProtegiState, ProtegiStrategy
@@ -442,3 +444,34 @@ def test_protegi_state_serializes_offspring_and_seen():
     assert restored.phase == "score"
     # round-trip through a Prompt rebuild keeps identity (hash, not text equality)
     assert restored.offspring[0].id == offspring[0].id
+
+
+def test_protegi_add_candidate_gates_after_the_line_collapse():
+    """m4rb2 r10 forensics: extraction gates the whole SINGLE_TAG body, but
+    ``_add_candidate`` runs ``clean_instruction``, which keeps only the body's
+    FIRST LINE. Two live kills: an echoed ``####OUT####`` (one hash too many)
+    leaves a leading ``#`` on the body — the whole body gates, its first line
+    is ``"#"`` (champion of ivl2b x pets x s43); a fenced JSON echo gates as a
+    multi-word body — ``clean_instruction`` strips the fence to ``"json"``
+    (champion of ivl2b x sroie x s42). The candidate gate must therefore run
+    AFTER the collapse, the order ape.py already uses."""
+    strategy = ProtegiStrategy.__new__(ProtegiStrategy)  # _add_candidate touches no state
+    state = ProtegiState(beam=[Prompt("Classify the target image.")])
+    pool: list[Prompt] = []
+
+    echoed_marker = "####OUT####\n\nUse the provided text to classify the image."
+    json_echo = '```json\n[\n    {"address": "NO 122 JALAN DEDAP", "total": "80.90"}\n]\n```'
+    for raw in (echoed_marker, json_echo):
+        bodies = extract_candidates(raw, SINGLE_TAG)
+        # the pre-collapse body itself passes the extraction gate (documented hole)
+        assert bodies, f"extraction unexpectedly rejected {raw!r}"
+        for body in bodies:
+            strategy._add_candidate(state, pool, body)  # noqa: SLF001
+
+    assert pool == [], f"collapsed fragments admitted as candidates: {[p.text for p in pool]}"
+
+    # a healthy single-line edit still lands
+    strategy._add_candidate(  # noqa: SLF001
+        state, pool, "###OUT###\nFocus on coat pattern when classifying the breed.###END###"
+    )
+    assert [p.text for p in pool] == ["Focus on coat pattern when classifying the breed."]
