@@ -20,7 +20,7 @@ Four problems come with the territory of running an optimization loop on real mu
 
 - **Images and video are second-class citizens.** Loops designed for text bolt media on afterwards, so a picture task inherits half the scheduling and none of the accounting. *Here:* image, video and mixed-modality tasks are first-class in the task registry: the published tables carry fine-grained image classification, receipt field extraction, scene-text QA and video QA, and a locally synthesized mix of seven per-sample passage/image/clip combinations is smoke-verified end to end per combination on a scripted in-repo backend (scope note in the [tutorial data layer](07-tutorial-data.md): it is not a benchmark column), all under one config, one render order and one cost ledger ([Data and models](datasets.md)).
 
-- **There is no comparable public record.** Published improvements are usually single-seed on private protocols, a headline "+20%" no outsider can check, with no two methods measured the same way. *Here:* a public scoreboard built to be argued with: 6 datasets × 8 methods × 3 seeds on the current engine (two model columns published, more pending), every cell mean ± σ over the fixed seeds 42/43/44, tables machine-regenerated from the run directories, plus a per-method paper-conformance record ([bench benchmark](08-bench-benchmark.md), [baseline fidelity](baselines-fidelity.md)).
+- **There is no comparable public record.** Published improvements are usually single-seed on private protocols, a headline "+20%" no outsider can check, with no two methods measured the same way. *Here:* a public scoreboard built to be argued with: 6 model columns × 6 datasets × 8 methods × 3 seeds = 864 cells on the current engine, every cell mean ± σ over the fixed seeds 42/43/44, tables machine-regenerated from the run directories, plus a per-method paper-conformance record ([release-board results](results.md), [bench benchmark](08-bench-benchmark.md), [baseline fidelity](baselines-fidelity.md)).
 
 ## One contract, many methods
 
@@ -36,13 +36,13 @@ Five of the measured methods are reproduced from published SOTA prompt optimizat
 
 | Method | Published as | Algorithmic identity | Δ vs `raw` |
 | --- | --- | --- | --- |
-| [`opro`](methods.md#opro) | **OPRO** — Yang et al., *Optimization by PROmpting*, ICLR 2024 ([arXiv:2309.03409](https://arxiv.org/abs/2309.03409)) | keeps an (instruction, score) trajectory in context; the model proposes its successor from the ranking | +4.3 pp |
-| [`spo`](methods.md#spo) | **SPO** — Xiang et al., *Self-Supervised Prompt Optimization*, Findings of EMNLP 2025 ([arXiv:2502.06855](https://arxiv.org/abs/2502.06855)) | reference-free answer voting: ABBA pairwise ballots, the selection channel never sees a gold label | +2.4 pp |
-| [`evoprompt`](methods.md#evoprompt) | **EvoPrompt** — Guo et al., ICLR 2024 ([arXiv:2309.08532](https://arxiv.org/abs/2309.08532)) | evolves a prompt population with LLM-run genetic / differential-evolution operators | **+8.7 pp** |
-| [`ape`](methods.md#ape) | **APE** — Zhou et al., *Large Language Models Are Human-Level Prompt Engineers*, ICLR 2023 ([arXiv:2211.01910](https://arxiv.org/abs/2211.01910)) | one-shot forward induction: induce instructions from demo pools, score the whole pool, keep the best | +0.6 pp |
-| [`protegi`](methods.md#protegi) | **ProTeGi** — Pryzant et al., EMNLP 2023 ([arXiv:2305.03495](https://arxiv.org/abs/2305.03495)) | textual gradients on sampled errors + beam search + UCB bandit candidate selection | +1.1 pp |
-| [`hill_climb`](methods.md#hill_climb) | framework baseline (classic iterative refinement) | greedy local search over a fixed edit menu | +0.1 pp |
-| [`cot`](methods.md#cot) | framework baseline (chain-of-thought rendering) | identity lives in the rendered prompt, not the loop | −40.9 pp on this judgeless QA task — the published anti-pattern row |
+| [`opro`](methods.md#opro) | **OPRO** — Yang et al., *Optimization by PROmpting*, ICLR 2024 ([arXiv:2309.03409](https://arxiv.org/abs/2309.03409)) | keeps an (instruction, score) trajectory in context; the model proposes its successor from the ranking | +4.2 pp |
+| [`spo`](methods.md#spo) | **SPO** — Xiang et al., *Self-Supervised Prompt Optimization*, Findings of EMNLP 2025 ([arXiv:2502.06855](https://arxiv.org/abs/2502.06855)) | reference-free answer voting: ABBA pairwise ballots, the selection channel never sees a gold label | +5.4 pp |
+| [`evoprompt`](methods.md#evoprompt) | **EvoPrompt** — Guo et al., ICLR 2024 ([arXiv:2309.08532](https://arxiv.org/abs/2309.08532)) | evolves a prompt population with LLM-run genetic / differential-evolution operators | **+9.1 pp** |
+| [`ape`](methods.md#ape) | **APE** — Zhou et al., *Large Language Models Are Human-Level Prompt Engineers*, ICLR 2023 ([arXiv:2211.01910](https://arxiv.org/abs/2211.01910)) | one-shot forward induction: induce instructions from demo pools, score the whole pool, keep the best | −0.1 pp |
+| [`protegi`](methods.md#protegi) | **ProTeGi** — Pryzant et al., EMNLP 2023 ([arXiv:2305.03495](https://arxiv.org/abs/2305.03495)) | textual gradients on sampled errors + beam search + UCB bandit candidate selection | +1.2 pp |
+| [`hill_climb`](methods.md#hill_climb) | framework baseline (classic iterative refinement) | greedy local search over a fixed edit menu | −0.1 pp |
+| [`cot`](methods.md#cot) | framework baseline (chain-of-thought rendering) | identity lives in the rendered prompt, not the loop | −40.6 pp on this judgeless QA task — the published anti-pattern row |
 | [`raw`](methods.md#raw) | framework baseline (evaluation floor) | evaluates the seed prompt once; every Δ above is measured against it | 0 |
 
 One level up: the object this loop optimizes is a *textualized component*, and a prompt is simply the component the field optimizes today. The same propose-measure-keep machinery is what the field is now turning toward agent skills and instruction libraries; this framework's contract, a textual candidate plus a managed measurement loop, is the shape such a component would need. That is an observation about the domain's map, not a promise: Eyas ships prompt optimization, and that is the whole claim.
@@ -53,9 +53,9 @@ TextVQA: scene-text visual question answering, rule-scored against ten human ans
 
 | raw (seed prompt) | opro (optimized prompt) | Δ (pp) |
 | --- | --- | --- |
-| 0.772 ± 0.002 | **0.815 ± 0.014** | +4.3 |
+| 0.775 ± 0.001 | **0.817 ± 0.016** | +4.2 |
 
-No weights were touched: the search rewrote the prompt, and the held-out gain above is what it bought. The best cell on this column is evoprompt at 0.859 ± 0.003 (+8.7 pp); the [bench board §4](08-bench-benchmark.md) carries every measured method, six datasets and the per-cell cost lines.
+No weights were touched: the search rewrote the prompt, and the held-out gain above is what it bought. The best cell on this column is evoprompt at 0.866 ± 0.001 (+9.1 pp); the [release-board results](results.md) carry every measured method, six datasets × six model columns and the per-cell cost lines.
 
 **Start here:** [Getting started](tutorials/getting-started.md) walks the method end to end: the three-command setup (data prep, baseline, optimization), the round-by-round trace, the before/after prompts, and the cost accounting behind the table above. No endpoint yet? The [guided tour](tutorials/guided-tour.md) executes a complete loop with zero downloads, zero keys, zero GPU.
 
@@ -77,7 +77,7 @@ No weights were touched: the search rewrote the prompt, and the held-out gain ab
 
 The repo also ships runnable starter packages under `examples/`: `strategy_skeleton/` is the copy-and-rename kit for writing a new method (used by the custom-method tutorial), `plugin_backend/` a working out-of-tree backend registration.
 
-The design notes document the architecture behind the tutorials: the [contract-driven design](10-architecture.md) is the authoritative reference, and the [bench benchmark](08-bench-benchmark.md) is the **current-engine effect scoreboard** (6 open datasets × 8 strategies × 3 seeds, two model columns published, more pending), machine-regenerated from the runs, with per-cell cost profiles. The [tutorial data layer](07-tutorial-data.md) documents the mini-split data recipe the tutorials build on (it publishes no results; the scoreboard is docs/08's), and [baseline fidelity](baselines-fidelity.md) records how faithfully each published baseline matches its paper plus the engine-migration audit.
+The design notes document the architecture behind the tutorials: the [contract-driven design](10-architecture.md) is the authoritative reference, and the [bench benchmark](08-bench-benchmark.md) with its [release-board results](results.md) is the **current-engine effect scoreboard** (6 model columns × 6 open datasets × 8 strategies × 3 seeds), machine-regenerated from the runs, with per-cell cost profiles. The [tutorial data layer](07-tutorial-data.md) documents the mini-split data recipe the tutorials build on (it publishes no results; the scoreboard is docs/08's), and [baseline fidelity](baselines-fidelity.md) records how faithfully each published baseline matches its paper plus the engine-migration audit.
 
 ## License
 

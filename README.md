@@ -18,32 +18,33 @@ mean ± σ over the fixed seeds 42/43/44, measured on the 0.2.0 serving path:
 
 | raw (seed prompt) | opro (optimized prompt) | Δ (pp) |
 | --- | --- | --- |
-| 0.772 ± 0.002 | **0.815 ± 0.014** | +4.3 |
+| 0.775 ± 0.001 | **0.817 ± 0.016** | +4.2 |
 
 No weights touched: the search rewrote the prompt, and the held-out gain above is what it bought.
-The best cell on this column is evoprompt at 0.859 ± 0.003 (+8.7 pp). The full board (6 datasets ×
-8 methods × 3 seeds on the 2B and 9B columns, 288 completed runs plus the seeds 45–47 robustness
-check, judge-channel and token accounting on every cell) is the
-[bench board](docs/08-bench-benchmark.md).
+The best cell on this column is evoprompt at 0.866 ± 0.001 (+9.1 pp). The full board (6 model
+tags × 6 datasets × 8 methods × 3 seeds = 864 completed cells, judge-channel and token accounting
+on every cell) is the [release-board results](docs/results.md); the protocol that produced it is
+the [bench board](docs/08-bench-benchmark.md).
 
-**Published columns**: the 2B and 9B headline columns were measured end to end on the 0.2.0
-serving path — 2 tags × 6 datasets × 8 methods × 3 seeds, 288 completed runs, plus seeds 45–47
-for the ranking-robustness check — and published as
-[docs/08 §4](docs/08-bench-benchmark.md). Headline (raw → best optimized, test splits):
+**Published columns**: all six model columns were measured end to end on the 0.2.0 serving path —
+6 tags × 6 datasets × 8 methods × 3 seeds = 864 completed cells — and published on the
+[release-board results page](docs/results.md). Headline (raw → best optimized, test splits):
 
-| dataset | Qwen3.5-2B | Qwen3.5-9B |
-| --- | --- | --- |
-| pets | 81.2 → **83.2** (evoprompt) | 86.4 → **87.0** (evoprompt) |
-| cub | 36.3 → **39.9** (evoprompt) | 50.4 → **52.6** (ape) |
-| sroie | 81.2 → **83.3** (opro) | 81.4 → **89.1** (opro) |
-| textvqa | 78.4 → **78.6** (protegi) | 77.2 → **85.9** (evoprompt) |
-| nextqa | 66.0 → **71.1** (opro) | 85.1 → **85.1** (saturated) |
-| gsm8k | 80.9 → **81.2** (ape) | 95.2 → **95.9** (cot) |
+| dataset | q2b | q4b | q9b | ivl2b | ivl4b | ivl8b |
+| --- | --- | --- | --- | --- | --- | --- |
+| pets | 81.4 → **85.8** (evoprompt) | 83.3 → **83.5** (evoprompt) | 86.3 → **87.6** (evoprompt) | 47.1 → **49.1** (opro) | 51.4 → **55.9** (evoprompt) | 53.8 → **58.2** (evoprompt) |
+| cub | 37.2 → **40.7** (evoprompt) | 38.3 → **38.5** (opro) | 50.7 → **51.9** (evoprompt) | 22.3 → **31.1** (cot) | 27.1 → **33.8** (evoprompt) | 34.4 → **37.1** (cot) |
+| sroie | 81.5 → **82.4** (evoprompt) | 88.5 → **88.4** (saturated) | 81.4 → **88.6** (opro) | 78.9 → **80.6** (opro) | 83.6 → **86.4** (evoprompt) | 80.3 → **82.6** (cot) |
+| textvqa | 78.7 → **78.9** (ape) | 79.3 → **83.9** (evoprompt) | 77.5 → **86.6** (evoprompt) | 75.7 → **76.2** (evoprompt) | 69.3 → **76.0** (evoprompt) | 76.8 → **80.2** (evoprompt) |
+| nextqa | 66.8 → **69.1** (protegi) | 64.4 → **82.4** (ape) | 84.7 → **85.1** (evoprompt) | 70.4 → **70.5** (hill_climb) | 74.7 → **78.0** (evoprompt) | 82.0 → **82.7** (opro) |
+| gsm8k | 80.4 → **81.6** (hill_climb) | 93.1 → **93.6** (evoprompt) | 95.1 → **94.9** (saturated) | 83.7 → **84.9** (evoprompt) | 92.7 → **94.1** (protegi) | 94.8 → **96.3** (evoprompt) |
 
-The 9B ranking shape reproduces the pre-registered order and the 2B top group saturates
-(`ape`/`hill_climb`/`raw` within 0.2 pp); [docs/08 §4.3](docs/08-bench-benchmark.md) states the
-caveat. The remaining columns (4B, 27B, InternVL) are not measured on the current engine and are
-listed as pending in docs/08 §5.
+The re-baselined board respects the frozen 0.1.0 ordering on four of the six columns; two
+same-channel ordering changes surfaced in the re-measurement — `ivl2b`: `raw > spo`, and `ivl4b`:
+`protegi > hill_climb` — and are published as measured, with the acceptance methodology and the
+scoring-channel caveats behind them in [docs/08 §4.3](docs/08-bench-benchmark.md) and the
+[results footnotes](docs/results.md). Qwen3.8-27B (tag `q38b`) is the only column not yet measured
+on the current engine; it is listed as pending in docs/08 §5.
 
 ## Supported methods: published SOTA baselines and framework baselines
 
@@ -56,13 +57,13 @@ official repo pinned at commit level ([baseline fidelity](docs/baselines-fidelit
 
 | Method | Published as | Algorithmic identity | Δ vs `raw` |
 | --- | --- | --- | --- |
-| [`opro`](docs/methods.md#opro) | **OPRO** — Yang et al., *Optimization by PROmpting*, ICLR 2024 ([arXiv:2309.03409](https://arxiv.org/abs/2309.03409)) | keeps an (instruction, score) trajectory in context; the model proposes its successor from the ranking | +4.3 pp |
-| [`spo`](docs/methods.md#spo) | **SPO** — Xiang et al., *Self-Supervised Prompt Optimization*, Findings of EMNLP 2025 ([arXiv:2502.06855](https://arxiv.org/abs/2502.06855)) | reference-free answer voting: ABBA pairwise ballots, the selection channel never sees a gold label | +2.4 pp |
-| [`evoprompt`](docs/methods.md#evoprompt) | **EvoPrompt** — Guo et al., ICLR 2024 ([arXiv:2309.08532](https://arxiv.org/abs/2309.08532)) | evolves a prompt population with LLM-run genetic / differential-evolution operators | **+8.7 pp** |
-| [`ape`](docs/methods.md#ape) | **APE** — Zhou et al., *Large Language Models Are Human-Level Prompt Engineers*, ICLR 2023 ([arXiv:2211.01910](https://arxiv.org/abs/2211.01910)) | one-shot forward induction: induce instructions from demo pools, score the whole pool, keep the best | +0.6 pp |
-| [`protegi`](docs/methods.md#protegi) | **ProTeGi** — Pryzant et al., EMNLP 2023 ([arXiv:2305.03495](https://arxiv.org/abs/2305.03495)) | textual gradients on sampled errors + beam search + UCB bandit candidate selection | +1.1 pp |
-| [`hill_climb`](docs/methods.md#hill_climb) | framework baseline (fixed-suffix local search, no paper claim) | greedy local search appending fixed suffixes (2 per parent reachable in the shipped configs; see [methods](docs/methods.md#hill_climb)) | +0.1 pp |
-| [`cot`](docs/methods.md#cot) | framework baseline (chain-of-thought rendering) | identity lives in the rendered prompt, not the loop | −40.9 pp on this judgeless QA task — the published anti-pattern row |
+| [`opro`](docs/methods.md#opro) | **OPRO** — Yang et al., *Optimization by PROmpting*, ICLR 2024 ([arXiv:2309.03409](https://arxiv.org/abs/2309.03409)) | keeps an (instruction, score) trajectory in context; the model proposes its successor from the ranking | +4.2 pp |
+| [`spo`](docs/methods.md#spo) | **SPO** — Xiang et al., *Self-Supervised Prompt Optimization*, Findings of EMNLP 2025 ([arXiv:2502.06855](https://arxiv.org/abs/2502.06855)) | reference-free answer voting: ABBA pairwise ballots, the selection channel never sees a gold label | +5.4 pp |
+| [`evoprompt`](docs/methods.md#evoprompt) | **EvoPrompt** — Guo et al., ICLR 2024 ([arXiv:2309.08532](https://arxiv.org/abs/2309.08532)) | evolves a prompt population with LLM-run genetic / differential-evolution operators | **+9.1 pp** |
+| [`ape`](docs/methods.md#ape) | **APE** — Zhou et al., *Large Language Models Are Human-Level Prompt Engineers*, ICLR 2023 ([arXiv:2211.01910](https://arxiv.org/abs/2211.01910)) | one-shot forward induction: induce instructions from demo pools, score the whole pool, keep the best | −0.1 pp |
+| [`protegi`](docs/methods.md#protegi) | **ProTeGi** — Pryzant et al., EMNLP 2023 ([arXiv:2305.03495](https://arxiv.org/abs/2305.03495)) | textual gradients on sampled errors + beam search + UCB bandit candidate selection | +1.2 pp |
+| [`hill_climb`](docs/methods.md#hill_climb) | framework baseline (fixed-suffix local search, no paper claim) | greedy local search appending fixed suffixes (2 per parent reachable in the shipped configs; see [methods](docs/methods.md#hill_climb)) | −0.1 pp |
+| [`cot`](docs/methods.md#cot) | framework baseline (chain-of-thought rendering) | identity lives in the rendered prompt, not the loop | −40.6 pp on this judgeless QA task — the published anti-pattern row |
 | [`raw`](docs/methods.md#raw) | framework baseline (evaluation floor) | evaluates the seed prompt once; every Δ above is measured against it | 0 |
 
 Picking between them is a documented decision, not folklore: [which method should I
