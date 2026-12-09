@@ -126,10 +126,20 @@ def _use_hf_mirror() -> None:
     os.environ["HF_ENDPOINT"] = HF_MIRROR
     try:
         import huggingface_hub.constants as hh_constants
+
+        # The ENDPOINT constant is frozen at import time; the auto fallback must overwrite it in sync
+        hh_constants.ENDPOINT = HF_MIRROR
+    except ImportError:
+        pass
+    try:
+        import datasets.config as datasets_config
     except ImportError:
         return
-    # The ENDPOINT constant is frozen at import time; the auto fallback must overwrite it in sync
-    hh_constants.ENDPOINT = HF_MIRROR
+    # datasets freezes its own HF_ENDPOINT snapshot at import time, and load_dataset
+    # builds request URLs from that constant — the env var alone never reaches it
+    # once datasets is imported (the hf leg of the auto chain imports it first, so
+    # the mirror hop kept hitting huggingface.co; stranger gate, 2026-12-09)
+    datasets_config.HF_ENDPOINT = HF_MIRROR
 
 
 def _load_hf(repo: str, name: str | None = None) -> Any:

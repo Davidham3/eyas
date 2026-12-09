@@ -9,6 +9,7 @@ NExT-QA option/answer resolution plus per-video sampling.
 from __future__ import annotations
 
 import json
+import os
 import random
 
 import pytest
@@ -237,3 +238,37 @@ def test_dataset_flag_is_required_no_silent_partial_build(capsys, monkeypatch):
         prep.main([])
     assert excinfo.value.code == 2  # argparse error, raised before any download
     assert "--dataset" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# Mirror fallback: the constant datasets 5.x actually reads
+# ---------------------------------------------------------------------------
+def test_use_hf_mirror_overwrites_datasets_endpoint(monkeypatch):
+    """The auto fallback's mirror hop must move ``datasets.config.HF_ENDPOINT``.
+
+    ``datasets`` freezes its endpoint constant from the environment at import
+    time; the ``hf`` leg of the ``--source auto`` chain imports it before the
+    fallback runs, so overwriting only ``os.environ["HF_ENDPOINT"]`` and
+    ``huggingface_hub.constants.ENDPOINT`` leaves ``load_dataset`` building
+    ``huggingface.co`` URLs (the stranger gate's 17m49s zero-output run). The
+    test imports ``datasets`` first to reproduce that frozen state, so it fails
+    on the pre-fix implementation; when the extra is absent it skips with the
+    extra-install hint rather than passing vacuously.
+    """
+    pytest.importorskip("datasets", reason="eyas prepare extra required")
+    import datasets  # noqa: F401  (import first: freezes the endpoint constant)
+    import datasets.config as datasets_config
+    import huggingface_hub.constants as hh_constants
+
+    # restore every constant the fix touches: a leaked mirror endpoint would
+    # silently repoint later datasets traffic in the same process
+    monkeypatch.delenv("HF_ENDPOINT", raising=False)
+    monkeypatch.setattr(datasets_config, "HF_ENDPOINT", datasets_config.HF_ENDPOINT)
+    monkeypatch.setattr(hh_constants, "ENDPOINT", hh_constants.ENDPOINT)
+    # reproduce the frozen-import state the auto chain hits in production
+    monkeypatch.setattr(datasets_config, "HF_ENDPOINT", "https://huggingface.co")
+
+    prep._use_hf_mirror()
+    assert os.environ["HF_ENDPOINT"] == prep.HF_MIRROR
+    assert hh_constants.ENDPOINT == prep.HF_MIRROR
+    assert datasets_config.HF_ENDPOINT == prep.HF_MIRROR
