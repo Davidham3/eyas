@@ -32,7 +32,7 @@ Four problems come with the territory of running an optimization loop on real mu
 
 What makes those comparisons fair, and the methods interchangeable, is a single contract: a method is only a **strategy** whose every `step` decides *evaluate these candidates, propose these new ones, or finish with a best*; everything else (budgeting, cache-first evaluation, checkpointing, judging, cost accounting) belongs to one managed loop that all of them share, byte for byte. That is why the methods are comparable on equal budgets, why writing a new one is a ~100-line exercise ([methods](methods.md), [contract-driven design](10-architecture.md)), and why a run directory (per-sample records, prompts, history, bill) is self-contained enough to resume from and to audit afterwards.
 
-Five of the measured methods are reproduced from published SOTA prompt optimization papers — APE, OPRO, EvoPrompt, ProTeGi, SPO — each with a conformance record against the official repo pinned at commit level ([baseline fidelity](baselines-fidelity.md)); GEPA ships as another spec method, with its conformance record and board line pending. Δ is the TextVQA test gain over the seed prompt on the 0.2.0 bench board (q9b, mean over seeds 42/43/44, machine-regenerated from the run dirs); each row links its method card.
+Five of the measured methods are reproduced from published SOTA prompt optimization papers — APE, OPRO, EvoPrompt, ProTeGi, SPO — each with a conformance record against the official repo pinned at commit level ([baseline fidelity](baselines-fidelity.md)); GEPA ships as another spec method, with its conformance record and board line pending. Δ is the TextVQA test gain over the seed prompt on the 0.2.0a1 bench board (q9b, mean over seeds 42/43/44, machine-regenerated from the run dirs); each row links its method card.
 
 | Method | Published as | Algorithmic identity | Δ vs `raw` |
 | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ One level up: the object this loop optimizes is a *textualized component*, and a
 
 ## The result, in one table
 
-TextVQA: scene-text visual question answering, rule-scored against ten human answers per question, no LLM judge anywhere. Qwen3.5-9B, full bench test split (n = 250), mean ± σ over the fixed seeds 42/43/44 — measured on the 0.2.0 serving path:
+TextVQA: scene-text visual question answering, rule-scored against ten human answers per question, no LLM judge anywhere. Qwen3.5-9B, full bench test split (n = 250), mean ± σ over the fixed seeds 42/43/44 — measured on the 0.2.0a1 serving path:
 
 | raw (seed prompt) | opro (optimized prompt) | Δ (pp) |
 | --- | --- | --- |

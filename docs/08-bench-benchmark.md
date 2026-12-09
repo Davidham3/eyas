@@ -1,13 +1,13 @@
 # Bench benchmark: full-scale splits and the current-engine scoreboard
 
 > Protocol + reproduction doc, and the **current-engine effect scoreboard**: every
-> accuracy figure this repo publishes for 0.2.0 is emitted from the run set in §4 by
+> accuracy figure this repo publishes for 0.2.0a1 is emitted from the run set in §4 by
 > `scripts/aggregate_bench_results.py`. The tutorial data layer (docs/07) documents
 > the mini-split recipe the tutorials use; this doc covers the **headline benchmark**
 > built on top of it, addressing the mini splits' documented limits (small samples,
 > a single model, and a single budget tier).
 >
-> **One engine per board.** The 0.2.0 engine runs `backend.name: vllm` as a
+> **One engine per board.** The 0.2.0a1 engine runs `backend.name: vllm` as a
 > supervised `vllm serve` behind the OpenAI-compatible client. This doc publishes
 > numbers from that engine only; no result measured on an earlier serving path is
 > mixed in. The migration audit — what changed in transport, what the 40/40
@@ -17,7 +17,7 @@
 >
 > - **B, model sweep**: the same cells at Qwen3.5-2B / 4B / 9B and
 >   InternVL3.5-2B / 4B / 8B. Headline hypothesis: optimized small ≈ unoptimized
->   big (the cost-performance frontier that makes APO pay for itself). The 0.2.0
+>   big (the cost-performance frontier that makes APO pay for itself). The 0.2.0a1
 >   board carries all six columns (q2b / q4b / q9b / ivl2b / ivl4b / ivl8b);
 >   §5 lists what still sits outside it.
 > - **C, cost frontier**: judge-channel billing + token totals (landed in
@@ -170,9 +170,9 @@ the same flag. The data-path overrides are spec'd:
 `task.params.data_dir`/`images_dir` carry the
 published directories, so only the weights path needs a real value at run time.)
 
-## 4. Results (all six model columns) — 0.2.0 engine
+## 4. Results (all six model columns) — 0.2.0a1 engine
 
-All six model columns were measured end to end on the 0.2.0 serving path:
+All six model columns were measured end to end on the 0.2.0a1 serving path:
 **6 tags × 6 datasets × 8 methods × seeds 42/43/44 = 108 expansions / 864 cells**,
 every cell completed with no failures. Every published cell on this page comes
 from the single `m4rb2` run family, so no column mixes runs across waves. This
@@ -185,7 +185,7 @@ the 0.1.0 comparison tables and the card-hour tables are on the
 
 Transport provenance of this board:
 
-- engine: the pinned **0.2.0 wheel** installed from the release index inside each
+- engine: the pinned **0.2.0a1 wheel** installed from the release index inside each
   run container — the board never ran against an editable source tree; the wheel
   checksum, the config digests and the batch timestamps ship with the release as
   its provenance artifacts;
@@ -252,7 +252,7 @@ after seeing data. Two scope rules were fixed before the check:
 
 - **Dataset scope.** The frozen 0.1.0 baseline covers the four datasets both
   generations froze (pets / cub / sroie / textvqa), so the verdict compares
-  those four columns; the 0.2.0 baseline released with this board is re-frozen
+  those four columns; the 0.2.0a1 baseline released with this board is re-frozen
   over all six datasets.
 - **Channel scope.** A comparison is only meaningful between cells scored by
   the same channel. The rule matcher and the LLM judge measure different
@@ -281,13 +281,13 @@ Outcome per tag (full shift tables on the
   `spo` (−0.69) across the frozen groups. Same channel (both rule-scored), so
   the comparison is direct; per cell, raw wins 10 of 18 (spo 6, two ties).
   spo's deficit concentrates on nextqa / gsm8k and on the §4.2 outlier cell.
-  The 0.2.0 frozen order records raw > spo for ivl2b: this is the board
+  The 0.2.0a1 frozen order records raw > spo for ivl2b: this is the board
   re-baselined and re-measured, not a "fix" of the old board.
 - **ivl4b: one real ordering change, acknowledged.** `protegi` (+2.63) outranks
   `hill_climb` (+2.00), 0.63 pp outside the tie band. Same channel (both
   judge-scored), per cell protegi wins 13 of 18, and the shift rides protegi
   moving up (+1.50 pp against its 0.1.0 position), not hill_climb collapsing.
-  The 0.2.0 frozen order records protegi > hill_climb.
+  The 0.2.0a1 frozen order records protegi > hill_climb.
 - **Two cross-channel comparisons were withdrawn and disclosed:** ivl4b
   `protegi > spo` and q2b `spo > cot`. Both compare a judge-channel cell
   against a rule-channel cell, so the comparison is invalid in both directions
@@ -296,7 +296,7 @@ Outcome per tag (full shift tables on the
   decision, not a cover-up.
 
 Both same-channel inversions were adjudicated to the same resolution: re-freeze
-the assertion to the true measured order and say so in the docs. The 0.2.0
+the assertion to the true measured order and say so in the docs. The 0.2.0a1
 frozen baseline shipped with this release carries per-tag orders and tie groups
 over all six datasets, pins the scoring channel of every method × dataset
 (cell-level channel signatures), and re-checks 6/6 PASS against itself. A cell
@@ -306,7 +306,7 @@ measured.
 
 ## 5. Columns not on this board (pending)
 
-The 0.2.0 board covers all six open-weight model columns. One column group
+The 0.2.0a1 board covers all six open-weight model columns. One column group
 stays deliberately absent rather than carried over from another engine:
 
 - **q38b** — the legacy tag label for **Qwen3.8-27B** (the tag reads like

@@ -1,13 +1,13 @@
-# Results: the 0.2.0 release board
+# Results: the 0.2.0a1 release board
 
-The complete published result set of the 0.2.0 board: **6 model tags × 6 datasets
+The complete published result set of the 0.2.0a1 board: **6 model tags × 6 datasets
 × 8 methods × 3 seeds = 864 cells**, one run family (`m4rb2`, board tag `r12`;
 the single cell `q2b/cub/s44/spo` replayed once under tag `r12b` after the
 pre-publication sentinel flagged its champion candidate — the replay passed the
 same per-cell checks). Every cell is unique, fresh within its batch window and
 free of sentinel signatures — 864/864 green at board close (2026-12-09). Every
 number on this page is machine-generated from the run directories by
-`scripts/aggregate_bench_results.py`; the engine is the pinned 0.2.0 wheel
+`scripts/aggregate_bench_results.py`; the engine is the pinned 0.2.0a1 wheel
 installed inside the run containers, and the wheel checksum, config digests and
 batch timestamps ship as the release's provenance artifacts.
 
@@ -138,10 +138,10 @@ the `raw` row of the same model.
 ## Comparison vs the 0.1.0 board
 
 The frozen 0.1.0 baseline covers four datasets (pets / cub / sroie / textvqa),
-so this comparison runs on those four columns; the 0.2.0 baseline released with
+so this comparison runs on those four columns; the 0.2.0a1 baseline released with
 this board is re-frozen over all six datasets (see §
 [F2](#f2-ranking-acceptance-methodology)). The tables below are **shift records,
-not assertions**: `0.1.0 mean Δ` and `0.2.0 mean Δ` are each generation's mean pp
+not assertions**: `0.1.0 mean Δ` and `0.2.0a1 mean Δ` are each generation's mean pp
 against its own raw anchor, `shift` is their difference, and `Frozen tie groups`
 is the order fixed from the 0.1.0 board before this board ran. The verdict lines
 quote the acceptance tool's raw output at run time, including its `FAIL` lines;
@@ -153,7 +153,7 @@ current channel table.
 
 ### ivl2b
 
-| method | 0.1.0 mean Δ (pp) | 0.2.0 mean Δ (pp) | shift (pp) |
+| method | 0.1.0 mean Δ (pp) | 0.2.0a1 mean Δ (pp) | shift (pp) |
 | --- | --- | --- | --- |
 | evoprompt | +3.29 | +2.23 | -1.06 |
 | opro | +3.06 | +2.24 | -0.82 |
@@ -180,7 +180,7 @@ Per-dataset mean accuracy shift (v2 − 0.1.0, recorded not asserted):
 
 ### ivl4b
 
-| method | 0.1.0 mean Δ (pp) | 0.2.0 mean Δ (pp) | shift (pp) |
+| method | 0.1.0 mean Δ (pp) | 0.2.0a1 mean Δ (pp) | shift (pp) |
 | --- | --- | --- | --- |
 | evoprompt | +4.01 | +5.18 | +1.18 |
 | opro | +3.05 | +3.33 | +0.28 |
@@ -210,7 +210,7 @@ Per-dataset mean accuracy shift (v2 − 0.1.0, recorded not asserted):
 
 ### ivl8b
 
-| method | 0.1.0 mean Δ (pp) | 0.2.0 mean Δ (pp) | shift (pp) |
+| method | 0.1.0 mean Δ (pp) | 0.2.0a1 mean Δ (pp) | shift (pp) |
 | --- | --- | --- | --- |
 | evoprompt | +3.07 | +2.70 | -0.36 |
 | protegi | +2.01 | +0.30 | -1.71 |
@@ -236,7 +236,7 @@ Per-dataset mean accuracy shift (v2 − 0.1.0, recorded not asserted):
 
 ### q2b
 
-| method | 0.1.0 mean Δ (pp) | 0.2.0 mean Δ (pp) | shift (pp) |
+| method | 0.1.0 mean Δ (pp) | 0.2.0a1 mean Δ (pp) | shift (pp) |
 | --- | --- | --- | --- |
 | evoprompt | +2.09 | +1.79 | -0.30 |
 | opro | +0.82 | +0.29 | -0.53 |
@@ -265,7 +265,7 @@ Per-dataset mean accuracy shift (v2 − 0.1.0, recorded not asserted):
 
 ### q4b
 
-| method | 0.1.0 mean Δ (pp) | 0.2.0 mean Δ (pp) | shift (pp) |
+| method | 0.1.0 mean Δ (pp) | 0.2.0a1 mean Δ (pp) | shift (pp) |
 | --- | --- | --- | --- |
 | evoprompt | +1.16 | +1.18 | +0.02 |
 | ape | +0.24 | -0.46 | -0.71 |
@@ -291,7 +291,7 @@ Per-dataset mean accuracy shift (v2 − 0.1.0, recorded not asserted):
 
 ### q9b
 
-| method | 0.1.0 mean Δ (pp) | 0.2.0 mean Δ (pp) | shift (pp) |
+| method | 0.1.0 mean Δ (pp) | 0.2.0a1 mean Δ (pp) | shift (pp) |
 | --- | --- | --- | --- |
 | evoprompt | +4.07 | +4.45 | +0.37 |
 | opro | +2.17 | +2.28 | +0.11 |
@@ -473,7 +473,7 @@ part of the release:
 
 1. **Metric and anchor.** Per model tag, each method's mean Δ pp against the
    `raw` cell of the same tag and seed, averaged over seeds (four-dataset scope
-   against the 0.1.0 baseline, six-dataset scope for the 0.2.0 baseline).
+   against the 0.1.0 baseline, six-dataset scope for the 0.2.0a1 baseline).
 2. **Tie band.** Adjacent gaps under **0.5 pp** are ties; tie groups are the
    transitive closure of those ties in the order fixed *before* the board ran.
    The current board must respect the frozen between-group partial order;
@@ -500,7 +500,7 @@ part of the release:
    (judge column vs rule column) and q2b `spo > cot` (rule column vs judge
    column). Note the second one's direction — spo beat cot *under the stricter
    rule channel* — withdrawing it is a correctness decision, not a cover-up.
-6. **The frozen artifact.** The 0.2.0 baseline released with this board carries
+6. **The frozen artifact.** The 0.2.0a1 baseline released with this board carries
    per-tag orders and tie groups over all six datasets, the per-method ×
    per-dataset channel signatures, and the 0.5 pp band; the acceptance tool
    re-checks it against itself 6/6 PASS, and a channel-signature mismatch

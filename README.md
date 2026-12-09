@@ -14,7 +14,7 @@ back a better prompt, with the cost accounting to prove what it spent.
 ## The result, in one table
 
 TextVQA (scene-text QA, rule-scored, no LLM judge), Qwen3.5-9B, full bench test split (n = 250),
-mean ± σ over the fixed seeds 42/43/44, measured on the 0.2.0 serving path:
+mean ± σ over the fixed seeds 42/43/44, measured on the 0.2.0a1 serving path:
 
 | raw (seed prompt) | opro (optimized prompt) | Δ (pp) |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ tags × 6 datasets × 8 methods × 3 seeds = 864 completed cells, judge-channel 
 on every cell) is the [release-board results](docs/results.md); the protocol that produced it is
 the [bench board](docs/08-bench-benchmark.md).
 
-**Published columns**: all six model columns were measured end to end on the 0.2.0 serving path —
+**Published columns**: all six model columns were measured end to end on the 0.2.0a1 serving path —
 6 tags × 6 datasets × 8 methods × 3 seeds = 864 completed cells — and published on the
 [release-board results page](docs/results.md). Headline (raw → best optimized, test splits):
 
@@ -51,7 +51,7 @@ on the current engine; it is listed as pending in docs/08 §5.
 Eyas reproduces state-of-the-art prompt optimization methods from the literature — **APE**,
 **OPRO**, **EvoPrompt**, **ProTeGi**, **SPO**, **GEPA** — plus the framework baselines, all running
 on one strategy contract at equal budgets. Δ is the TextVQA test gain over the seed prompt on
-the 0.2.0 bench board (q9b, mean over seeds 42/43/44, machine-regenerated from the run dirs);
+the 0.2.0a1 bench board (q9b, mean over seeds 42/43/44, machine-regenerated from the run dirs);
 each row links its method card, and every paper method carries a conformance record against the
 official repo pinned at commit level ([baseline fidelity](docs/baselines-fidelity.md)).
 
@@ -88,7 +88,7 @@ primary block above is exactly that (`eyas[api,prepare]`):
 | `uv pip install "eyas[api]"` | OpenAI-compatible HTTP client | Lightest option; rendering happens server-side |
 | `uv pip install "eyas[prepare]"` | `eyas prepare` dataset download/convert | Needed once per dataset; heavy reader stack (datasets, pyarrow) |
 
-> **Upgrading from 0.1.x?** 0.2.0 carries breaking changes — `backend.name: vllm` now means
+> **Upgrading from 0.1.x?** 0.2.0a1 carries breaking changes — `backend.name: vllm` now means
 > a managed `vllm serve` (the in-process engine is gone), run directories use a new record
 > schema and 0.1.x stores are refused, and `task.params.demos` is required. See
 > [CHANGELOG](CHANGELOG.md).
