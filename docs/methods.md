@@ -68,6 +68,8 @@ right call: on the bench 9B pets and textvqa columns the optimizer cells sit wit
 
 **When to use:** when a competent optimizer model is available to read the trajectory, and the win channel is instruction *wording*; it posts the best bench sroie 9B cell (+7.7 pp) and a solid TextVQA cell (+4.3 pp). On KIE it runs in the single-bucket degenerate path, for the same demo-question reason as `ape`.
 
+**Candidate extraction contract:** new prompts are read **only from `[...]` bracketed spans** in the meta-model's reply; a reply without a bracketed candidate yields zero candidates for that round, and a retry that stays empty finishes the run on the paper's "unable to propose new solutions" stop clause. Scripted or stubbed optimizer endpoints must therefore answer with bracketed candidates, or the run ends early without an error.
+
 **Evidence (TextVQA):**
 
 - `opro` — test accuracy 81.5% ±1.4% (n=3) · Δ +4.3 pp vs raw · loop req 3968 (judge 0)
