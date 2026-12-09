@@ -1,14 +1,26 @@
-"""Contract tests for the stdlib stub OpenAI server the docs tutorials run against:
-response shape, cross-instance determinism, localhost-only binding, 404 on unknown paths."""
+"""Contract tests for the packaged stdlib stub OpenAI server the docs tutorials
+run against: response shape, cross-instance determinism, localhost-only
+binding, 404 on unknown paths, the ``python -m`` launch path the docs teach,
+and its stdlib-only dependency surface (a pip user with just ``eyas[api]`` must
+be able to run it)."""
 
 from __future__ import annotations
 
+import ast
+import queue
+import re
 import socket
+import subprocess
+import sys
+import threading
+from pathlib import Path
 
 import httpx
 import pytest
 
-from tests.support.stub_openai_server import StubOpenAIServer, stub_answer
+from eyas.tools.stub_openai import StubOpenAIServer, stub_answer
+
+REPO = Path(__file__).resolve().parents[2]
 
 MESSAGES = [
     {"role": "system", "content": "Answer the multiple-choice question."},
@@ -102,3 +114,104 @@ def test_non_dict_body_and_bad_content_length_are_400(server):
         sock.sendall(raw)
         status_line = sock.makefile("rb").readline()
     assert b"400" in status_line
+
+
+# --- packaged-shape contract: the wheel ships this module, stdlib-only, and
+# the documented `python -m` launch form really serves (stranger gate, 2026-12-09:
+# the stub was test-tree-only, so the docs' "no endpoint" story was unreachable
+# for pip users) ---
+
+
+def _launch(*args: str) -> subprocess.Popen:
+    return subprocess.Popen(
+        [sys.executable, *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def _first_line(proc: subprocess.Popen, timeout: float = 30.0) -> str:
+    """Read the stub's first stdout line without hanging on a dead process."""
+    lines: queue.Queue[str] = queue.Queue()
+    threading.Thread(target=lambda: lines.put(proc.stdout.readline()), daemon=True).start()
+    try:
+        line = lines.get(timeout=timeout)
+    except queue.Empty as exc:
+        proc.kill()
+        raise AssertionError(f"stub printed no URL within {timeout}s") from exc
+    if not line:
+        raise AssertionError(f"stub exited early:\n{proc.stderr.read()}")
+    return line.strip()
+
+
+def _shutdown(proc: subprocess.Popen) -> None:
+    proc.terminate()
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=10)
+
+
+def test_module_ships_inside_the_package():
+    import eyas.tools.stub_openai as mod
+
+    parts = Path(mod.__file__).resolve().parts
+    assert parts[-3:] == ("eyas", "tools", "stub_openai.py")
+
+
+def test_python_m_serves_chat_completions_on_an_ephemeral_port():
+    proc = _launch("-m", "eyas.tools.stub_openai")
+    try:
+        base = _first_line(proc)
+        assert base.startswith("http://127.0.0.1:") and base.endswith("/v1")
+        content = _post(base, MESSAGES)["choices"][0]["message"]["content"]
+        assert content == stub_answer(MESSAGES)  # determinism holds across processes
+    finally:
+        _shutdown(proc)
+
+
+def test_documented_launch_command_is_launchable():
+    """Every ``python -m eyas.tools.stub_openai --port N`` the docs print is
+    executed verbatim (only the interpreter and the fixed docs port are
+    substituted — the suite never binds a fixed port)."""
+    doc_paths = [REPO / "README.md", *sorted((REPO / "docs" / "tutorials").glob("*.md"))]
+    commands = set()
+    for path in doc_paths:
+        commands.update(
+            re.findall(
+                r"python -m (eyas\.tools\.stub_openai --port \d+)", path.read_text(encoding="utf-8")
+            )
+        )
+    assert commands, "the docs must teach the packaged stub launch command verbatim"
+    for command in sorted(commands):
+        with socket.socket() as probe:  # ephemeral stand-in for the docs' fixed port
+            probe.bind(("127.0.0.1", 0))
+            free_port = probe.getsockname()[1]
+        args = command.split()
+        args[args.index("--port") + 1] = str(free_port)
+        proc = _launch("-m", *args)
+        try:
+            base = _first_line(proc)
+            assert base == f"http://127.0.0.1:{free_port}/v1"
+            _post(base, MESSAGES)
+        finally:
+            _shutdown(proc)
+
+
+def test_stub_module_imports_only_the_stdlib():
+    """The zero-endpoint demo promise is 'installs with eyas[api] and runs':
+    every module the stub imports (at any depth, including inside functions)
+    must be stdlib."""
+    import eyas.tools.stub_openai as mod
+
+    tree = ast.parse(Path(mod.__file__).read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            imported.add(node.module.split(".")[0])
+    non_stdlib = sorted(imported - sys.stdlib_module_names)
+    assert non_stdlib == []

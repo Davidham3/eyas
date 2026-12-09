@@ -166,7 +166,18 @@ On the bench board the 4-round OPRO loop costs 3,968 requests (3,158,760 prompt 
 
 ## 7. No endpoint yet?
 
-You can still take the story exactly as written: the trace, the prompts and the bench numbers are all above; come back with a key and type the two commands. To execute a complete loop today with zero downloads and zero keys, take the [guided tour](guided-tour.md), which runs the whole pipeline on a built-in synthetic task.
+You can still take the story exactly as written: the trace, the prompts and the bench numbers are all above; come back with a key and type the two commands.
+
+To execute a complete loop today — zero downloads, zero keys, zero GPU — start the deterministic OpenAI-protocol stub that ships inside the package (pure stdlib, nothing extra to install) in one terminal:
+
+```bash
+python -m eyas.tools.stub_openai --port 8000
+```
+
+It binds 127.0.0.1 only and answers every request reproducibly, so any config
+pinned to `http://localhost:8000/v1` runs against it as written — the
+[guided tour](guided-tour.md) and its built-in synthetic `demo_shapes` task
+first of all. `Ctrl-C` ends the server.
 
 ## Next steps
 

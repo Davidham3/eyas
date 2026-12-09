@@ -205,7 +205,9 @@ config names the local checkpoint (`model_path`) and an explicit memory fraction
 (`gpu_memory_utilization`, required, no default; declared fractions sharing one device must sum
 to ≤ 0.95, checked at assembly before any serve launches). No endpoint yet?
 The [guided tour](docs/tutorials/guided-tour.md) executes the complete loop on a built-in
-synthetic task: zero downloads, zero keys, zero GPU.
+synthetic task: zero downloads, zero keys, zero GPU — against the OpenAI-protocol
+stub that ships in the wheel (`python -m eyas.tools.stub_openai --port 8000`:
+stdlib-only, deterministic, bound to 127.0.0.1).
 
 ### The published cells — zero-file runs
 

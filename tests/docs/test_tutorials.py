@@ -2,8 +2,8 @@
 
 Every `````bash`` block in ``docs/tutorials/*.md`` and ``README.md`` must be
 classified here: either **RUN** (executed verbatim by this test, so the docs
-can never rot), **RUN_STUB** (executed against an in-process stdlib stub of
-the OpenAI API — the only edit is rewriting the canonical docs URL literal to
+can never rot), **RUN_STUB** (executed against an in-process run of the
+packaged stdlib stub ``eyas.tools.stub_openai`` — the only edit is rewriting the canonical docs URL literal to
 the stub's ephemeral port), **FAIL** (executed too, asserting the documented
 error), or **SKIP** (with a recorded reason — placeholder paths, GPU
 specs, heavy installs). Adding a command block to the tutorials without
@@ -35,7 +35,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.stub_openai_server import StubOpenAIServer
+from eyas.tools.stub_openai import StubOpenAIServer
 
 REPO = Path(__file__).resolve().parents[2]
 _DOC_FILES = sorted((REPO / "docs" / "tutorials").glob("*.md")) + [REPO / "README.md"]
@@ -58,6 +58,7 @@ FAIL: dict[str, str] = {
 }
 SKIP: dict[str, str] = {
     "getting-started#0": "uv pip install from PyPI: needs network and mutates the environment; the wheel-install contract is exercised by the release preflight, not the docs gate",
+    "getting-started#4": "the packaged stub is a foreground server for the reader's second terminal and never exits; the launch form is pinned verbatim by tests/docs/test_stub_openai_server.py::test_documented_launch_command_is_launchable (ephemeral port)",
     "getting-started#1": "downloads TextVQA images (5001-question labeled val pool, ~3 parquet shards of ~310 MB) and needs the prepare extra",
     "getting-started#2": "downloads TextVQA images + user-supplied OpenAI endpoint; config shape pinned by tests/configs/test_configs.py, story numbers from the recorded fresh OpenAI-endpoint run on the page",
     "getting-started#3": "downloads TextVQA images + user-supplied OpenAI endpoint; config shape pinned by tests/configs/test_configs.py, story numbers from the recorded fresh OpenAI-endpoint run on the page",
@@ -102,8 +103,8 @@ PRELUDE: dict[str, str] = {
     "guided-tour#6": "guided-tour#0",
 }
 
-# blocks executed against the in-repo stdlib stub of the OpenAI API (Task 1's
-# StubOpenAIServer): the ONLY permitted edit is rewriting STUB_URL_LITERAL to
+# blocks executed against the packaged stdlib stub of the OpenAI API
+# (eyas.tools.stub_openai's StubOpenAIServer, in-process): the ONLY permitted edit is rewriting STUB_URL_LITERAL to
 # the stub's ephemeral base URL — everything else runs verbatim. The rewrite
 # reaches inside referenced config files too: a block without an in-block
 # literal is repointed at tmp-dir copies of its ``--config`` files with the

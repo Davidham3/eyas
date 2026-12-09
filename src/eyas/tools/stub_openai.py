@@ -1,26 +1,33 @@
 """Pure-stdlib stub of the OpenAI chat-completions endpoint.
 
-The documentation tutorials are executed verbatim by CI against this stub, so
-answers must be deterministic across requests, server instances and processes
-(no ``hash()``, no set-iteration order — only ``hashlib.sha256`` over
-canonical JSON). Serves ``POST /v1/chat/completions`` on an ephemeral port
+Shipped inside the wheel so the docs' zero-endpoint story ("no endpoint yet →
+complete loop, zero downloads, zero keys, zero GPU") is executable by pip
+users: ``python -m eyas.tools.stub_openai --port 8000`` starts a deterministic
+OpenAI-protocol server that any config pinned to ``http://localhost:8000/v1``
+runs against. The documentation tutorials are executed verbatim by CI against
+this same module, so answers must be deterministic across requests, server
+instances and processes (no ``hash()``, no set-iteration order — only
+``hashlib.sha256`` over canonical JSON). Serves ``POST /v1/chat/completions``
 bound to 127.0.0.1 only; everything else is 404.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import re
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
-__all__ = ["StubOpenAIServer", "stub_answer"]
+__all__ = ["StubOpenAIServer", "main", "stub_answer"]
 
 _OPTION_RE = re.compile(r"^\s*([A-Z])[.)]", re.MULTILINE)
 
 
-def _flat_text(messages: list[dict]) -> str:
+def _flat_text(messages: list[dict[str, Any]]) -> str:
     """Concatenate the plain-text content of every message (multimodal
     parts' text chunks included) for option extraction."""
     parts: list[str] = []
@@ -35,7 +42,7 @@ def _flat_text(messages: list[dict]) -> str:
     return "\n".join(parts)
 
 
-def stub_answer(messages: list[dict]) -> str:
+def stub_answer(messages: list[dict[str, Any]]) -> str:
     """Deterministic reply for a chat-completions ``messages`` payload.
 
     Option letters (``A)`` / ``B.`` line starts) are extracted from the request
@@ -53,11 +60,13 @@ def stub_answer(messages: list[dict]) -> str:
 
 class StubOpenAIServer:
     """A local OpenAI-compatible endpoint: ``start()`` returns the base URL
-    (``http://127.0.0.1:<port>/v1``), ``stop()`` shuts it down."""
+    (``http://127.0.0.1:<port>/v1``), ``stop()`` shuts it down. ``port=0``
+    (the default, and what ``python -m`` uses without ``--port``) picks an
+    ephemeral port."""
 
-    def __init__(self) -> None:
+    def __init__(self, port: int = 0) -> None:
         self.request_count = 0
-        self.port = 0
+        self.port = port
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -65,10 +74,10 @@ class StubOpenAIServer:
         outer = self
 
         class _Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args: object) -> None:  # silence access log
-                pass
+            def log_message(self, format: str, *args: object) -> None:
+                pass  # silence the access log
 
-            def _json(self, status: int, payload: dict) -> None:
+            def _json(self, status: int, payload: dict[str, Any]) -> None:
                 body = json.dumps(payload).encode("utf-8")
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -76,10 +85,10 @@ class StubOpenAIServer:
                 self.end_headers()
                 self.wfile.write(body)
 
-            def do_GET(self):  # noqa: N802 — http.server naming contract
+            def do_GET(self) -> None:  # noqa: N802 — http.server naming contract
                 self._json(404, {"error": {"message": "not found"}})
 
-            def do_POST(self):  # noqa: N802 — http.server naming contract
+            def do_POST(self) -> None:  # noqa: N802 — http.server naming contract
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
                 except ValueError:
@@ -123,8 +132,8 @@ class StubOpenAIServer:
                     },
                 )
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.port = self._server.server_address[1]
+        self._server = ThreadingHTTPServer(("127.0.0.1", self.port), _Handler)
+        self.port = int(self._server.server_address[1])
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
         return f"http://127.0.0.1:{self.port}/v1"
@@ -137,3 +146,42 @@ class StubOpenAIServer:
         if self._thread is not None:
             self._thread.join(timeout=5)
             self._thread = None
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for ``python -m eyas.tools.stub_openai``: start the stub,
+    print its base URL, serve until Ctrl-C (stdout = the URL the configs
+    paste, stderr = diagnostics — the package-wide stream rule)."""
+    parser = argparse.ArgumentParser(
+        prog="python -m eyas.tools.stub_openai",
+        description=(
+            "Deterministic stdlib stub of POST /v1/chat/completions: the "
+            "zero-endpoint demo server the docs tutorials run against."
+        ),
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=0,
+        metavar="N",
+        help="TCP port to bind on 127.0.0.1 (default 0: an ephemeral port; the bound URL is printed)",
+    )
+    args = parser.parse_args(argv)
+    server = StubOpenAIServer(port=args.port)
+    try:
+        base = server.start()
+    except OSError as exc:
+        print(f"cannot bind 127.0.0.1:{args.port}: {exc}", file=sys.stderr)
+        return 1
+    print(base, flush=True)
+    try:
+        threading.Event().wait()  # foreground until KeyboardInterrupt
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
