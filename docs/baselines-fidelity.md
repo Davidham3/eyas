@@ -145,7 +145,7 @@ Scoring matches the official pipeline: candidates are ranked by their exact eval
 | --- | --- | --- | --- |
 | O1 | Trajectory = (instruction, score) pairs; the **top-k scoring** entries are kept | `opro/optimization/opt_utils.py:64 gen_ins_and_score_pairs_substr` (ascending sort then `[-max_num_instructions:]` keeps the top) | `test_opro_trajectory_keeps_top_entries_ascending` |
 | O2 | Displayed **ascending** (low score first) | official sorts ascending at `opt_utils.py:62-64` before formatting | same test |
-| O3 | One candidate per completion via `single_bracket` (first `[...]` slice; a candidate containing `INS` — a meta-prompt-echo guard — is dropped). **Ours, not official**: the official extractor takes the first bracket slice verbatim (`opt_utils.py:33-38`, `extract_string_in_square_brackets`), applies `polish_sentence`, dedups by md5 against all previously evaluated instructions, and drops candidates over 500 chars (`opt_utils.py:785-806`) — no echo/marker filter | echo guard: our design (spec-inherited); official pipeline cites at the pinned commit | `test_opro_one_candidate_per_completion`, `test_single_bracket_drops_echoed_marker` (`tests/strategies/test_genio.py`) |
+| O3 | One candidate per completion via `single_bracket` (first `[...]` slice; a candidate containing `INS` — a meta-prompt-echo guard — is dropped). **The `INS` guard is official**: the official pipeline skips any generated instruction containing `INS` (`opt_utils.py:816-821`); what differs is the **placement** — we drop at the `single_bracket` extraction stage, the official filter runs after extraction (alongside `polish_sentence`, md5 dedup against all previously evaluated instructions, and the 500-char skip, `opt_utils.py:785-806`) | official pipeline cited at the pinned commit; extraction-stage placement is ours (spec-inherited, D7) | `test_opro_one_candidate_per_completion`, `test_single_bracket_drops_echoed_marker` (`tests/strategies/test_genio.py`) |
 | O4 | Score displayed as integer percent (×100) | official meta-instruction format | `test_opro_score_prefix_is_integer_percent` |
 | O5 | Meta-prompt carries the regularizer sentence ("concise, effective, generally applicable") | official meta-instruction text (`opt_utils.py:278, 287-288`); paper §2.2 meta-instruction figure | `test_opro_meta_request_states_regularizer` |
 | O6 | 3 train exemplars, **text-only** (question + gold answer; images excluded from optimizer prompts) | design decision for cost | `test_opro_meta_request_carries_text_only_exemplars` |
@@ -159,17 +159,29 @@ Deviations (registered):
 | D1 | Cap 8 (paper 20), K 4 (paper 8), rounds/temp ladder at shipped values | budget scaling; the shipped values are the registered deviations |
 | D2 | The official display filter `old_instruction_score_threshold` (default **0.1** — trajectory entries with a score below it never appear in the meta-prompt; `opt_utils.py:54, 68-69`) is **absent** here: all entries are displayed, `OproConfig` has no threshold knob | display-bandwidth knob unshipped; the asymmetry is registered here |
 | D3 | Proposal temperature 0.9 vs official fixed 1.0 — and temperatures are owned by the **deployment layer** (tiers), never hard-coded per method | framework deployment contract |
-| D4 | Over-cap overflow **truncates the tail** instead of dropping oldest entries | display-bandwidth equivalence; identity of kept entries matches official for ≤ cap |
+| D4 | Over-cap overflow keeps the top-`keep` by score (`sorted(history, key=score)[-keep:]`, `opro.py:65`) — the **same slice** the official applies (`[-max_num_instructions:]` on the ascending list); recorded as an equivalence note, not a deviation (earlier text here claimed a tail truncation distinct from official; that claim was wrong and is withdrawn, consistent with O1) | verified at the pinned commit |
 | D5 | Exemplars are the first-N of the selection split, not random per step (the paper's own criterion options admit more than random) | resume determinism |
 | D6 | Displayed percent is `round(score × 100)` — this **matches** the official display exactly (`_bucketize_float`, `opt_utils.py:47-49`, run with `num_score_buckets = 100`); recorded as an equivalence note, not a deviation | verified at the pinned commit |
-| D7 | `single_bracket` drops any candidate whose text contains `INS` — an **ours-only** echo guard with no official counterpart (the official extractor is a verbatim first-bracket slice; `opt_utils.py:33-38`); known over-drop of legitimate uppercase-INS candidates | ours, spec-inherited; paired with the O3 marker-echo mechanism |
+| D7 | `single_bracket` drops any candidate whose text contains `INS` — the guard itself is **official** (`opt_utils.py:816-821` skips every instruction containing `INS`); the registered deviation is the **placement**: we filter at the extraction stage instead of in the post-extraction candidate filter, and the known over-drop of legitimate uppercase-INS candidates carries over | ours (spec-inherited) placement of an official guard; paired with the O3 marker-echo mechanism |
 
 Paper-vs-code disagreement: the paper's prose describes score-bias orderings;
 the official code simply keeps the top-`max_num_instructions` by score. We
 follow the code (authority order §2 rationale). Official candidate filtering
-beyond the trajectory display is md5 dedup + a 500-char length skip
-(`opt_utils.py:785-806`); our over-cap behavior is a tail
-truncation (D4) and no length skip is shipped.
+beyond the trajectory display is md5 dedup + the `INS` skip + a 500-char
+length skip (`opt_utils.py:785-821`); our over-cap behavior is the identical
+top-by-score slice (D4 equivalence note).
+
+Length gates are per extraction profile, not per method (`genio.py`):
+`lines` disqualifies an over-long entry at `_MAX_LEN = 500`, `single_tag`
+disqualifies at `MAX_BODY_LEN = 2000`, and `single_bracket` — the profile
+opro actually runs — ships **no length gate at all**. The 500 value is the
+OPRO cap but it lives on the `clean_instruction`/`lines` path used by other
+methods (APE D6, protegi D6), not on opro's own path; the 2000 cap matches
+zero upstream repos (a local convention). Measured against the published
+board's 774 champions: 3 exceed 500 (0.4%), none exceed 2000; the longest
+protegi champion is 499 characters — one character from the `lines`-path
+disqualification edge. (Source: upstream parity audit §2.2, gate-denominator
+recount.)
 
 ### 4.4 evoprompt — ICLR 2024 (Guo et al.)
 
