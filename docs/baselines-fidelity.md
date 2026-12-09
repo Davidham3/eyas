@@ -16,6 +16,11 @@
 The framework ships **8 published optimization methods** (registry: raw, cot,
 hill_climb, evoprompt, opro, ape, protegi, spo).
 
+**gepa** ships as an additional strategy but is **outside this report's fidelity
+promise**: no contract register or deviation table (§4) has been built for it
+against the pinned engine yet, and none is claimed here. §2 records its upstream
+pin for provenance only; per-method conformance is pending (§4.7).
+
 The compare **machinery** (`COMPARE_EVAL` capability, `validate_assembly`, the
 `PairwiseJudge` extension point) stays implemented and tested: SPO's OvO
 (one-vs-one) selection exercises it, and the assembly-rejection guarantee is pinned by a
@@ -38,6 +43,7 @@ authority.
 | evoprompt | [EvoPrompt, Guo et al., ICLR 2024](https://arxiv.org/abs/2309.08532) | [beeevita/EvoPrompt @ `94caff33`](https://github.com/beeevita/EvoPrompt/commit/94caff336555df99acc5c338c7930c40cc550ad9) | genetic-algorithm / differential-evolution (GA/DE) operators + selection | re-verified at the pinned commit |
 | protegi | [ProTeGi, Pryzant et al., EMNLP 2023](https://arxiv.org/abs/2305.03495) | [microsoft/LMOps @ `4f2a9deb` (sparse `prompt_optimization/`)](https://github.com/microsoft/LMOps/commit/4f2a9deb5f08e459fd44c2e4792344d78ca89fc3) | textual gradient + beam + UCB | re-verified at the pinned commit |
 | spo | [SPO, Xiang et al., Findings of EMNLP 2025](https://arxiv.org/abs/2502.06855) | [FoundationAgents/SPO @ `e8381f07`](https://github.com/FoundationAgents/SPO/commit/e8381f073a543a8b324c9f3f993c7563d02d5087) | OvO loop + `EVALUATION_REPETITION` | re-verified at the pinned commit |
+| gepa | [GEPA, Agrawal et al., arXiv:2507.19457](https://arxiv.org/abs/2507.19457) | [gepa-ai/gepa @ `ce5b0d6e`](https://github.com/gepa-ai/gepa/commit/ce5b0d6e3d6af6c6dbec6de2c54536bbb961d309) | — (§1: outside the fidelity promise) | pin recorded only; per-method verification pending (§4.7) |
 
 ## 3. Cross-method decisions and framework-side fixes
 
@@ -258,6 +264,14 @@ Deviations (registered):
 | D5 | Seed derivation is deterministic per run (`derived_rng()`); the official pipeline offers a `general_seed` argument and seeds ad-hoc | reproducibility discipline |
 | D6 | The shipped spo cells (the four shipped bases, inherited by every bench cell) all carry **two seeds** while the loop carries one: `init` keeps `seeds[0]` (the paper's loop is single-incumbent — one challenger against one incumbent per round, S1 — so the extra seed is dropped) and **names the drop on a WARNING** — a supplied input is never discarded without a trace | fail-fast discipline; `test_spo_init_warns_when_extra_seeds_are_dropped`, `test_spo_init_stays_silent_on_single_seed` |
 | D7 | `num_pairs = 16` samples per voting round where the paper's sample-size curve settles on **three**; the per-round window is ours | budget scaling — the larger window buys a stabler ABBA vote at the shipped round count; stated in the series bridge (article 06) |
+
+### 4.7 gepa — pending (outside the fidelity promise)
+
+The §2 row records the upstream pin (gepa-ai/gepa @ `ce5b0d6e`) for provenance
+only. No contract items and no deviation register have been built against the
+reference engine, so **no conformance is claimed here** (§1). This subsection is
+the placeholder to fill before gepa can make any fidelity claim; until then the
+method stays excluded from this report's promises.
 
 ## 5. Benchmark generation status (read before quoting any number)
 
