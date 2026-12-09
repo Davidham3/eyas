@@ -4,9 +4,12 @@ All notable changes to Eyas are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the version follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0a1] - 2026-12-09
 
-Targets `0.2.0`. The loop contract and the existing strategies' budget accounting are unchanged;
+First pre-release of the `0.2.0` line, published for external trial ahead of the final
+`0.2.0`; it ships the full 0.2.0a1 release board (six model columns × six datasets ×
+three seeds × eight methods) with its channel-disclosure footnotes on the docs results
+page. The loop contract and the existing strategies' budget accounting are unchanged;
 what changed is the transport underneath them (one serving path), the routing surface above
 them (one client per role), and the demos a task declares (one declared source per task).
 
