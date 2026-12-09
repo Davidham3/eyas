@@ -180,7 +180,8 @@ def main(argv: list[str] | None = None) -> int:
         "doctor",
         help=(
             "Probe the device and print the serving profile the auto-sizer would"
-            " derive for a config (dry run: starts no serve, no GPU needed)"
+            " derive for a config (starts no serve; requires a probeable device"
+            " — NVML, with a torch.cuda fallback)"
         ),
     )
     doctor_p.add_argument("--config", required=True, help="Experiment config YAML")
