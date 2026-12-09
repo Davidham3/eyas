@@ -119,9 +119,7 @@ def test_clean_instruction_drops_overlong_line() -> None:
 
 def test_parse_instructions_drops_overlong_keeps_short() -> None:
     long_item = "y" * 501
-    assert parse_instructions(f"{long_item}\nAnswer with the label.") == [
-        "Answer with the label."
-    ]
+    assert parse_instructions(f"{long_item}\nAnswer with the label.") == ["Answer with the label."]
 
 
 # --- render_reference (generative-propose reference rendering) ---
