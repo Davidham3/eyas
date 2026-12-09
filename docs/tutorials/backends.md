@@ -31,7 +31,12 @@ Responses are uniform too: `ChatResponse.text` is the clean answer (inline think
 
 Both shapes speak the same single transport: OpenAI-compatible HTTP, with rendering owned by the server. `vllm` is sugar for `vllm-managed` — the framework launches and supervises the serve process itself, then points the same client at it. The eyas process never imports vllm/torch/transformers; the heavy stack lives in the serve environment.
 
-The registry carries one more entry beyond these two: the framework's scripted in-repo test backend, the zero-GPU fixture the whole `tests/` contract suite drives every task and strategy through (it is what the contract-test sections of the custom-task and custom-method tutorials point at).
+The registry carries one more entry beyond these two: `mock`, the framework's
+scripted deterministic backend — the zero-GPU fixture the whole `tests/`
+contract suite drives every task and strategy through (it is what the
+contract-test sections of the custom-task and custom-method tutorials point
+at). It ships in the wheel and is usable from a plain config; see the `mock`
+section below.
 
 ### Managed local serve (`vllm` / `vllm-managed`)
 
@@ -79,11 +84,15 @@ max_num_seqs=42 fit at max_model_len=8192 with fp8 KV"). Nothing is silently
 clamped. Set `backend.params.auto_size: false` to get the old manual contract
 then: every sizing value must be declared.
 
-Every run writes the outcome to `run_config.json` as `backend.resolved` — probed
+A run that sizes a managed serve (`vllm` / `vllm-managed`) with `auto_size`
+on writes the outcome to `run_config.json` as `backend.resolved` — probed
 device, checkpoint footprint, the resolved profile, and a `sources` map marking
 each value `declared` or `derived` (plus calibration/step-down notes). That block
 follows the config into the run directory and is the authoritative record of how
-a run was served.
+a run was served. The contract path — `auto_size: false`, and every non-managed
+backend (`openai`, `mock`) — uses the declared values as-is: it runs no probe,
+so no `resolved` block is written, and the config itself is the authoritative
+record of how the run was served.
 
 To see the derivation without starting a serve:
 
@@ -141,6 +150,30 @@ backend:
 `api_key_env` names an environment variable holding the key: the backend fails fast at startup if it is unset, so secrets never land in configs or git. `extra_body` is the escape hatch for provider-specific request fields.
 
 The fastest end-to-end path onto your own endpoint is the [Getting started](getting-started.md) config: save `tutorial_textvqa_opro.yaml`, keep its `openai` backend section, fill `base_url`/`model`, and export the key named in `api_key_env`. Per-machine values can ride `--set` (`--set backend.params.base_url=...`, `--set backend.params.model=...`). Repository checkouts also have the docs story's single-pass baseline pre-wired as the `textvqa/raw` cell's `openai` variant: `uv run eyas run --cell textvqa/raw --variant openai`, or `uv run eyas gen-configs --cell textvqa/raw --variant openai` to export it as a file (developer path).
+
+With no endpoint in sight, the wheel ships a deterministic OpenAI-protocol stub for the demo shapes: `python -m eyas.tools.stub_openai --port 8000` (pure stdlib, bound to 127.0.0.1, same answer for same messages) answers the configs pinned to `http://localhost:8000/v1`.
+
+### Scripted deterministic backend (`mock`)
+
+The third registered backend needs no endpoint and no GPU and runs from a plain config: a fixed script of answers consumed in request order. Pair it with the built-in zero-data `demo_shapes` task for the zero-download demo shape — it is the same fixture the framework's contract suite drives every task and strategy through.
+
+```yaml
+backend:
+  name: mock
+  params:
+    responses: ["red", "blue", "green", "yellow"]  # consumed in request order
+    cycle: true          # default false: the run fails fast once the script is exhausted
+```
+
+What it can express: a constant answer script (`responses`), optionally looped
+(`cycle: true`). What it cannot: per-request computed answers — the backend's
+other constructor mode, a `responder(request, sampling, index) -> ChatResponse`
+callable, has no YAML spelling (the config layer carries no dotted-path or
+callable resolver), so a config-driven mock run answers every sample with the
+same constants and scores degenerately by construction. Use it for loop
+mechanics, demos and contract tests — not for numbers; when the demo should
+speak the OpenAI protocol over real HTTP, the packaged stub above is the
+closer analogue.
 
 ## Role routing: named backends per tier
 
