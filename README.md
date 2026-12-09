@@ -61,7 +61,7 @@ official repo pinned at commit level ([baseline fidelity](docs/baselines-fidelit
 | [`evoprompt`](docs/methods.md#evoprompt) | **EvoPrompt** — Guo et al., ICLR 2024 ([arXiv:2309.08532](https://arxiv.org/abs/2309.08532)) | evolves a prompt population with LLM-run genetic / differential-evolution operators | **+8.7 pp** |
 | [`ape`](docs/methods.md#ape) | **APE** — Zhou et al., *Large Language Models Are Human-Level Prompt Engineers*, ICLR 2023 ([arXiv:2211.01910](https://arxiv.org/abs/2211.01910)) | one-shot forward induction: induce instructions from demo pools, score the whole pool, keep the best | +0.6 pp |
 | [`protegi`](docs/methods.md#protegi) | **ProTeGi** — Pryzant et al., EMNLP 2023 ([arXiv:2305.03495](https://arxiv.org/abs/2305.03495)) | textual gradients on sampled errors + beam search + UCB bandit candidate selection | +1.1 pp |
-| [`hill_climb`](docs/methods.md#hill_climb) | framework baseline (classic iterative refinement) | greedy local search over a fixed edit menu | +0.1 pp |
+| [`hill_climb`](docs/methods.md#hill_climb) | framework baseline (fixed-suffix local search, no paper claim) | greedy local search appending fixed suffixes (2 per parent reachable in the shipped configs; see [methods](docs/methods.md#hill_climb)) | +0.1 pp |
 | [`cot`](docs/methods.md#cot) | framework baseline (chain-of-thought rendering) | identity lives in the rendered prompt, not the loop | −40.9 pp on this judgeless QA task — the published anti-pattern row |
 | [`raw`](docs/methods.md#raw) | framework baseline (evaluation floor) | evaluates the seed prompt once; every Δ above is measured against it | 0 |
 

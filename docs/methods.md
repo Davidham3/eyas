@@ -44,7 +44,7 @@ right call: on the bench 9B pets and textvqa columns the optimizer cells sit wit
 
 ### hill_climb
 
-**What it does:** greedy local search over prompts: evaluate the kept candidates, mutate the incumbent with a small edit menu, keep any improvement. The classic iterative-refinement baseline that the APE and OPRO papers compare against, with no single source paper of its own; as a paper-less framework baseline it has no per-method subsection and is covered by the shared conventions of [fidelity §4](baselines-fidelity.md#4-per-method-conformance).
+**What it does:** greedy local search over prompts: evaluate the kept candidates, append a fixed mutation suffix to the incumbent, keep any improvement. A **framework-side fixed-suffix baseline** with no paper claim: this exact shape (fixed menu, no proposer model) exists in none of the pinned upstream repos, and the closest published shape — DSPy's `COPRO` — uses an LLM proposer, not a fixed menu. As a paper-less framework baseline it has no per-method subsection and is covered by the shared conventions of [fidelity §4](baselines-fidelity.md#4-per-method-conformance). Shipped disclosure: with `per_parent = 2` (default and benchmark configs alike) the effective neighborhood is **two** mutations per parent — the third menu entry is unreachable in production — and the menu embeds an MCQ output-format prior (`Answer with the option letter only.`) that rides along on every task type.
 
 **When to use:** the simplest *real* optimizer (its proposer is a fixed edit menu, no demo questions and no optimizer-model choreography) and a strong choice on structured tasks: +7.2 pp on the bench sroie 9B column, tied for the top non-demo cell ([bench §4](08-bench-benchmark.md)).
 

@@ -1,9 +1,10 @@
 """hill_climb: pure string-mutation hill climbing — fits the new contract exactly, needs
 no generation backend.
 
-Lineage: the classic greedy local search over prompt space — the iterative-refinement
-baseline family compared against in APE (arXiv:2211.01910, ICLR 2023) and OPRO
-(arXiv:2309.03409, ICLR 2024); no single source paper of its own.
+Lineage: a framework-side fixed-suffix baseline — greedy local search that
+appends fixed mutation suffixes, with no paper claim. This exact shape exists
+in none of the pinned upstream repos; the closest published shape, DSPy's
+COPRO, uses an LLM proposer rather than a fixed menu.
 """
 
 from __future__ import annotations
