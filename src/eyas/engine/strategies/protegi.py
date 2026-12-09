@@ -247,10 +247,13 @@ class ProtegiStrategy(Strategy):
         pool: list[Prompt],
     ) -> list[list[str]]:
         """Phase δ — parse the tagged gradients; one edit per gradient × mc_samples.
-        A completion with no parsable <START> reason yields NO candidate (official
-        parse_gradients semantics: unparsable feedback contributes nothing).
-        The new child texts are inserted into ``pool`` and also returned per parent
-        (the mc phase paraphrases them)."""
+        An untagged completion (no <START> anywhere) is NOT dropped: the local
+        ``genio.parse_gradients`` falls back to numbered/line splitting, so it
+        still contributes gradients — a deliberate superset of the official
+        ``parse_tagged_text``, which returns empty there and contributes nothing
+        (registered as fidelity §4.5 D9). Only an empty/whitespace completion
+        yields no candidate. The new child texts are inserted into ``pool`` and
+        also returned per parent (the mc phase paraphrases them)."""
         children_per_parent: list[list[str]] = []
         for parent, raw, g in zip(state.beam, critiques, n_groups, strict=True):
             gradients = parse_gradients(raw)[:g]

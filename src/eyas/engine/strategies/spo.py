@@ -16,7 +16,23 @@ phase by phase:
   store) the two candidates' OWN answers go to the reference-free
   ``AnswerPairwiseJudge``:
   ``votes_per_pair`` ballots per pair with an ABBA position swap. The selection
-  channel never sees a gold label — that discipline is SPO's whole trick.
+  channel never sees a gold label — that discipline is SPO's whole trick,
+  stated precisely in three layers: (1) our judges are gold-free **structurally**
+  (the ``judges.py`` template carries Question / (A) / (B) only;
+  ``AnswerPairwiseJudge`` has no reference field); (2) the official judge
+  template adds a ``# Golden answer`` slot (``prompts/evaluate_prompt.py``,
+  filled at ``components/evaluator.py:73 ground_truth=str(qa)``), but ``qa``
+  comes from the hand-written demo block of ``settings/<task>.yaml``
+  (``utils/load.py:29-45``, ``SAMPLE_K=3``) — bundled templates carry a format
+  placeholder or the literal ``None``, and no code in that repo reads
+  ``data/*/*.jsonl``; appendix A.2 says the demo answer "is not the actual
+  answer but serves as a reference for the thought process and correct output
+  format" — so no leakage either side: both implementations select without
+  task annotations; (3) recorded upstream paper wrinkle: the final (v3) eq. (3)
+  puts ground truth $G_i$ into the OvO judge input while the same section still
+  claims it "removes the dependency on external references" and Algorithm 1
+  shows only ``φ_eval(Q, A′, A*)`` (v1 has no $G_i$); the shipped reference
+  code is the no-$G_i$ branch.
   Accept iff the challenger's win-sum strictly exceeds its loss-sum; a tie
   counts 0.5 for each side (unparsable ballots are ties).
 - **done** — unless the incumbent already holds a full-split record, one

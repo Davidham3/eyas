@@ -200,11 +200,13 @@ class ApeStrategy(Strategy):
         initial = self.ctx.task.default_prompt
         groups = stratified_demo_groups(samples, cfg.num_candidates, cfg.demos_per_prompt, rng)
         raws = self.generate([self._gen_request(initial, g) for g in groups], "generate")
-        # APE's published candidate set includes the original instruction; in this
-        # framework it is also the monotonicity floor -- on label-free tasks the
-        # generation channel can echo dataset text (questions/annotations) instead
-        # of instructions, and without the floor selection would crown the best
-        # garbage candidate.
+        # Framework-side strengthening, NOT upstream: the official find_prompts
+        # (keirp/automatic_prompt_engineer ape.py:130-157) scores only the LLM-
+        # generated, deduped candidate set — the original instruction never enters
+        # the pool (registered as fidelity §4.2 D2). Here it is the monotonicity
+        # floor: on label-free tasks the generation channel can echo dataset text
+        # (questions/annotations) instead of instructions, and without the floor
+        # selection would crown the best garbage candidate.
         candidates: list[Prompt] = [Prompt(initial)]
         seen: set[str] = {candidates[0].id}
         for raw in raws:
