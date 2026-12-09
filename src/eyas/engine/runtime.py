@@ -24,7 +24,7 @@ import yaml
 import eyas.builtin  # noqa: F401  registers reused components (task/backend/judge/protocol)
 import eyas.engine.builtin  # noqa: F401  registers the engine components
 from eyas import registry as base_registry
-from eyas.backends.base import SamplingConfig
+from eyas.backends.base import InferenceBackend, SamplingConfig
 from eyas.engine import registry as engine_registry
 from eyas.engine import status as status_mod
 from eyas.engine.evaluation import SqliteRecordStore
@@ -232,7 +232,7 @@ def resolve_managed(
         }
         utilization = profile.gpu_memory_utilization
         tp_size = profile.tp_size
-        sizing = {
+        sizing: dict[str, Any] = {
             "max_model_len": profile.max_model_len,
             "max_num_seqs": profile.max_num_seqs,
             "max_num_batched_tokens": profile.max_num_batched_tokens,
@@ -473,6 +473,7 @@ def build_context_from_config(
         task.prepare_demos(seed=int(run_cfg.get("seed", 42)), exclude_ids=exclude_ids)
     protocol = base_registry.get("protocol", cfg.get("protocol", {}).get("name", "identity"))()
     routing = resolve_routing(cfg)
+    backend: InferenceBackend
     if cfg.get("backends") or routing:
         from eyas.backends.routing import RoutingBackend
 
@@ -1043,7 +1044,7 @@ def _shared_supervisor(configs: list[dict[str, Any]], log_dir: Path) -> Any:
     config is managed. Preflight: the DISTINCT specs (identical specs reuse
     one serve, so they must not be double-counted) must fit the per-device
     budget together — co-resident serves are refused before any run starts."""
-    managed = []
+    managed: list[dict[str, Any]] = []
     for cfg in configs:
         sections = [cfg.get("backend", {}), *(cfg.get("backends") or {}).values()]
         managed.extend(

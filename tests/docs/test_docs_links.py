@@ -65,6 +65,8 @@ def test_relative_markdown_links_exist_on_disk():
 def _toctree_pages() -> set[str]:
     pages: set[str] = set()
     for md in (REPO / "docs").rglob("*.md"):
+        if "_build" in md.parts:
+            continue  # stale site sources are built copies, not docs inputs
         for block in _TOCTREE.findall(md.read_text(encoding="utf-8")):
             for line in block.splitlines():
                 entry = line.strip()

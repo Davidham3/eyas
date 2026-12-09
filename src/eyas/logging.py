@@ -142,8 +142,9 @@ def _handle_all(record: logging.LogRecord) -> None:
         # opened their own run-dir framework.log. Writer-thread notices (the
         # recovery report) have no run of their own and fall back to the most
         # recently wired file; other unregistered threads stay console-only.
-        file_handler = _file_handlers.get(record.thread)
-        if file_handler is None and record.thread == _writer_ident:
+        thread = record.thread
+        file_handler = _file_handlers.get(thread) if thread is not None else None
+        if file_handler is None and thread == _writer_ident:
             file_handler = _file_fallback
         if file_handler is not None:
             sinks.append(file_handler)

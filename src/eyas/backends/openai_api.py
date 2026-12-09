@@ -160,7 +160,7 @@ class OpenAIBackend(InferenceBackend):
         batch_retry_backoff: float = 60.0,
         prefetch_workers: int = 0,
         context_window: int | None = None,
-        transport: httpx.AsyncBaseTransport | None = None,
+        transport: Any = None,
     ) -> None:
         # httpx joins relative paths against base_url, so it must end with / for
         # /v1/chat/completions to come out right
@@ -189,7 +189,9 @@ class OpenAIBackend(InferenceBackend):
         # told" note: config `backend.params.context_window` arms the planner guard
         self.context_window = context_window
         self._loader = MediaPrefetchLoader(prefetch_workers) if prefetch_workers > 0 else None
-        self._transport = transport
+        # Injection seam: production passes None; tests pass an httpx mock
+        # transport (sync for `calibrate`, async for `agenerate`).
+        self._transport: Any = transport
 
     # ------------------------------------------------------------------
     # Request construction (public for zero-GPU test assertions)

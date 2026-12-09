@@ -97,6 +97,10 @@ def _params(**overrides: object) -> dict[str, object]:
         # these tests pin the manual contract; auto sizing has its own suite
         # (tests/runs/test_runtime_managed.py) with a mocked probe
         "auto_size": False,
+        # assembly-contract tests never touch the serve: calibration (its own
+        # suite in test_runtime_managed.py) would send real HTTP to the fake
+        # base_url, which hangs on WSL localhost instead of refusing.
+        "calibrate": False,
     }
     base.update(overrides)
     return base

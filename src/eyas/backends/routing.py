@@ -50,14 +50,11 @@ class RoutingBackend(InferenceBackend):
             )
         self.backends = backends
         self.routing = dict(routing)
-
-    @property
-    def context_window(self) -> int | None:
-        return self.backends["exec"].context_window
-
-    @property
-    def max_images(self) -> int | None:
-        return self.backends["exec"].max_images
+        # The exec backend is the model under test: the routing table is fixed
+        # at construction, so its planner bounds are copied here (a live
+        # property cannot override the base class's writable attributes).
+        self.context_window = backends["exec"].context_window
+        self.max_images = backends["exec"].max_images
 
     async def agenerate(
         self, requests: Sequence[ChatRequest], sampling: SamplingConfig

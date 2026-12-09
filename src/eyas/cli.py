@@ -459,7 +459,7 @@ def _cmd_doctor(parser: argparse.ArgumentParser, args: argparse.Namespace) -> in
         print(f"tune: exited {rc}")
 
     if args.json:
-        payload = {
+        payload: dict[str, Any] = {
             "device": asdict(device) | {"capability": list(device.capability)},
             "footprint": asdict(footprint),
             "profile": asdict(profile),
